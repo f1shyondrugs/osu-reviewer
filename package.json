@@ -1,7 +1,7 @@
 {
   "name": "osu-reviewer",
   "productName": "osu! Trainer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows the osu! beatmap you are playing live on a second monitor or as an overlay, and analyses your replays (overflick, timing, slider breaks).",
   "main": "app/main.js",
   "private": true,

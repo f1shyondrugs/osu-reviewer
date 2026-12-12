@@ -1,4 +1,5 @@
-// Analysis page: replay picker, coaching tips, replay viewer with your cursor, charts.
+// Replay detail view (inside the hub): coaching tips, replay viewer with your cursor, charts.
+// Exposes window.ReplayView; navigation/lists live in ui/hub.js.
 (function () {
   'use strict';
   const P = window.OsuParser;
@@ -12,7 +13,13 @@
   window.addEventListener('unhandledrejection', (e) => {
     if (api && api.anaStats) api.anaStats({ error: String(e.reason && e.reason.message ? e.reason.message : e.reason) });
   });
-  const COL = { great: '#5ec8ff', ok: '#7bd25a', meh: '#ffc94a', miss: '#ff4d5e', brk: '#c77dff', acc: '#ff66aa', mut: '#8f96b8', line: '#2c3046' };
+  const COL = { great: '#66ccff', ok: '#b3d944', meh: '#ffcc22', miss: '#ff4b5c', brk: '#c77dff', acc: '#ff66ab', mut: '#8a7f86', line: '#3a2f36' };
+  const UI = window.UI;
+  const TIP_ICON = {
+    overflick: 'arrow-up-right', underaim: 'arrow-down-right', corrected: 'route', aimmiss: 'crosshair', noclick: 'hand', earlymiss: 'rewind',
+    latemiss: 'fast-forward', bias: 'timer', catbias: 'zap', keybias: 'keyboard', stamina: 'activity', sliderbreak: 'spline', sliderend: 'circle-x',
+    sections: 'map', relax: 'info', autopilot: 'info',
+  };
   const CAUSE = {
     aim: 'Daneben geklickt', skipped: 'Note übersprungen', early: 'Viel zu früh', notelock: 'Notelock', late: 'Zu spät',
     noclick: 'Nicht geklickt', 'noclick-there': 'Nicht geklickt (Cursor war da)',
@@ -20,8 +27,8 @@
   const RESLABEL = { great: '300', ok: '100', meh: '50', miss: 'Miss' };
 
   let rep = null; // analysis report
-  let list = [];
-  let currentId = null;
+  let entry = null; // library entry of the open replay (cover, ids)
+  const RV = (window.ReplayView = { onLoaded: null, onError: null, active: () => false, rep: () => rep });
   let t = 0; // map time of the viewer
   let playing = false;
   let speed = 1;
@@ -42,52 +49,33 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   // ------------------------------------------------------------ loading
-  async function refreshList(selectId) {
-    if (!api) return;
-    const res = await api.listReplays();
-    list = (res && res.replays) || [];
-    const sel = $('pick');
-    sel.innerHTML = '';
-    if (!list.length) {
-      const o = document.createElement('option');
-      o.textContent = res && res.scanning ? 'Suche Replays …' : 'Keine Replays gefunden';
-      sel.appendChild(o);
-      if (res && res.scanning) setTimeout(() => refreshList(selectId), 1500);
-      return;
-    }
-    for (const e of list) {
-      const o = document.createElement('option');
-      o.value = e.id;
-      const d = new Date(e.date);
-      const when = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-      o.textContent = when + ' · ' + (e.title ? e.title + ' [' + e.version + ']' : 'unbekannte Map') + ' · ' + (e.acc * 100).toFixed(2) + '%' + (e.miss ? ' · ' + e.miss + '×' : '') + (e.mods.length ? ' +' + e.mods.join('') : '');
-      if (!e.hasMap) o.textContent += ' (Map fehlt)';
-      sel.appendChild(o);
-    }
-    sel.value = selectId || currentId || list[0].id;
-  }
-
-  async function openId(id, seek) {
-    if (!api || !id) return;
-    currentId = id;
-    if ($('pick').value !== id) {
-      await refreshList(id);
-    }
-    const res = await api.loadReplay(id);
+  // e: library entry ({ id, md5, setId, ... }); returns true when loaded
+  RV.open = async (e, seek) => {
+    if (!api || !e) return false;
+    const res = await api.loadReplay(e.id);
     if (!res || !res.ok) return showEmpty('Replay konnte nicht geladen werden.');
     if (!res.osu) return showEmpty('Zu diesem Replay ist die Beatmap nicht (mehr) installiert.');
     try {
-      load(res.osr, res.osu, seek);
-    } catch (e) {
-      showEmpty('Analyse fehlgeschlagen: ' + (e && e.message));
+      return load(e, res.osr, res.osu, seek);
+    } catch (err) {
+      return showEmpty('Analyse fehlgeschlagen: ' + (err && err.message));
     }
-  }
+  };
+  RV.loadBytes = (e, bytes, osu) => {
+    try {
+      return load(e, bytes, osu);
+    } catch (err) {
+      return showEmpty('Analyse fehlgeschlagen: ' + (err && err.message));
+    }
+  };
 
-  function load(osrBytes, osuText, seek) {
+  function load(e, osrBytes, osuText, seek) {
     const replay = R.parseOsr(osrBytes);
     const map = P.parseOsu(osuText);
     if (map.mode !== 0) return showEmpty('Nur osu!standard-Maps werden analysiert.');
     rep = A.analyze(map, replay);
+    rep.replayHeader = replay;
+    entry = e;
     errors = [];
     for (const o of rep.objects) if (o.res && o.res !== 'great') errors.push(o.t);
     for (const e of rep.sliderEvents) if (e.kind !== 'tail') errors.push(e.t);
@@ -97,8 +85,6 @@
     stopAt = null;
     focus = null;
     t = typeof seek === 'number' ? seek : rep.proc.firstTime - 1000;
-    $('empty').classList.add('hidden');
-    $('main').classList.remove('hidden');
     renderHeader();
     renderTips();
     renderCharts();
@@ -110,46 +96,55 @@
         frames: rep.frames.n, viewer: [VW, VH],
       });
     }
-    if (testTip !== null) {
+    if (RV.testTip != null) {
       const withEx = rep.tips.filter((x) => x.examples.length);
-      const tip = withEx[Math.min(testTip, withEx.length - 1)];
+      const tip = withEx[Math.min(RV.testTip, withEx.length - 1)];
       const el = tip ? document.querySelectorAll('#tips .tip')[rep.tips.indexOf(tip)] : null;
-      if (el) el.click();
+      if (el) setTimeout(() => el.click(), 400);
     }
+    if (RV.onLoaded) RV.onLoaded(e, rep, replay);
+    return true;
   }
 
   function showEmpty(msg) {
     if (api && api.anaStats) api.anaStats({ loaded: false, msg });
-    rep = null;
-    $('main').classList.add('hidden');
-    $('empty').classList.remove('hidden');
-    $('empty').querySelector('span').innerHTML = esc(msg);
+    if (RV.onError) RV.onError(msg);
+    return false;
   }
 
   // ------------------------------------------------------------- header
   function renderHeader() {
     const m = rep.meta;
     const c = rep.check.lazer;
-    $('title').innerHTML = '<b>' + esc(m.artist + ' – ' + m.title + ' [' + m.diff + ']') + '</b><span>' +
-      esc('von ' + m.creator + ' · ' + new Date(m.date).toLocaleString('de-DE') + ' · CS ' + m.cs.toFixed(1) + ' AR ' + m.ar.toFixed(1) + ' OD ' + m.od.toFixed(1) + ' · ' + fmt(m.duration)) + '</span>';
-    $('chips').innerHTML =
-      (m.mods.length ? '<span class="chip">+' + esc(m.mods.join('')) + '</span>' : '') +
-      '<span class="chip">' + (m.acc * 100).toFixed(2) + ' %</span>' +
-      '<span class="chip">' + m.combo + 'x</span>' +
-      '<span class="chip g">' + c.great + '</span><span class="chip o">' + c.ok + '</span><span class="chip m">' + c.meh + '</span><span class="chip x">' + c.miss + ' ✕</span>';
+    const h = rep.replayHeader;
+    const grade = UI.gradeOf({ rank: h.lazer && h.lazer.rank, n300: c.great, n100: c.ok, n50: c.meh, miss: c.miss, mods: m.mods });
+    const e = entry || { md5: h.beatmapMd5, setId: 0 };
+    $('rvHero').innerHTML = UI.coverImg(UI.coverUrls(e, 'cover@2x')) +
+      '<div class="in"><div class="back"><button class="btn" id="rvBack">' + UI.icon('arrow-left') + ' Zurück</button></div>' +
+      UI.grade(grade, true) +
+      '<div class="ttl"><b>' + esc(m.title) + ' <span class="mut" style="display:inline;font-weight:600">[' + esc(m.diff) + ']</span></b>' +
+      '<span>' + esc(m.artist) + ' · ' + UI.icon('user') + esc(m.creator) + ' · ' + UI.icon('calendar') + esc(UI.date(m.date)) + ' ' + UI.mods(m.mods) + '</span></div>' +
+      '<div class="judg"><span style="color:var(--fg)"><small>Acc</small><i data-count="' + (m.acc * 100).toFixed(2) + '" data-dec="2" data-suffix="%"></i></span>' +
+      '<span><small>Combo</small>' + m.combo + 'x</span><span style="color:var(--great)"><small>300</small>' + c.great + '</span>' +
+      '<span style="color:var(--ok)"><small>100</small>' + c.ok + '</span><span style="color:var(--meh)"><small>50</small>' + c.meh + '</span>' +
+      '<span style="color:var(--miss)"><small>Miss</small>' + c.miss + '</span></div></div>';
+    UI.loadCovers($('rvHero'));
+    UI.countUp($('rvHero'));
+    $('rvBack').onclick = () => RV.onBack && RV.onBack();
   }
 
   // --------------------------------------------------------------- tips
   function renderTips() {
     const box = $('tips');
-    box.innerHTML = '<h2>Deine größten Baustellen</h2>';
+    box.innerHTML = '<h2>' + UI.icon('flame') + 'Deine größten Baustellen</h2>';
     const tips = rep.tips;
-    if (!tips.length) box.innerHTML += '<div class="tip"><div class="hd"><span class="ic">✓</span><span class="tt">Keine auffälligen Fehler</span></div><div class="tx">Sauberes Play – weiter so.</div></div>';
+    if (!tips.length) box.innerHTML += '<div class="tip top"><div class="hd"><span class="ico">' + UI.icon('check') + '</span><span class="tt">Keine auffälligen Fehler</span></div><div class="tx">Sauberes Play – weiter so.</div></div>';
     tips.forEach((tip, i) => {
       const el = document.createElement('div');
       el.className = 'tip' + (i === 0 ? ' top' : '');
-      el.innerHTML = '<div class="hd"><span class="ic">' + esc(tip.icon) + '</span><span class="tt">' + esc(tip.title) + '</span></div><div class="tx">' + esc(tip.text) + '</div>' +
-        (tip.examples.length ? '<div class="ex"><button data-d="-1">‹</button><span>Beispiel <b>1</b>/' + tip.examples.length + '</span><button data-d="1">›</button></div>' : '');
+      el.style.setProperty('--i', i);
+      el.innerHTML = '<div class="hd"><span class="ico">' + UI.icon(TIP_ICON[tip.id] || 'info') + '</span><span class="tt">' + esc(tip.title) + '</span></div><div class="tx">' + esc(tip.text) + '</div>' +
+        (tip.examples.length ? '<div class="ex"><button data-d="-1">' + UI.icon('chevron-left') + '</button><span>' + UI.icon('play') + ' Beispiel <b>1</b>/' + tip.examples.length + '</span><button data-d="1">' + UI.icon('chevron-right') + '</button></div>' : '');
       tip.idx = 0;
       el.addEventListener('click', (ev) => {
         if (!tip.examples.length) return;
@@ -208,26 +203,26 @@
     const c = rep.check;
     const keysBoth = m.keysUsed[1] > 10 && m.keysUsed[2] > 10;
     box.innerHTML =
-      '<div class="card"><h2>Overflick?</h2><div class="verdict ' + cls + '">' + esc(verdict) + '</div>' +
+      '<div class="card" style="--i:0"><h2>' + UI.icon('crosshair') + 'Overflick?</h2><div class="verdict ' + cls + '">' + esc(verdict) + '</div>' +
       '<canvas id="cScatter" height="230"></canvas>' +
       '<div class="kv"><span>Sprünge ausgewertet</span><b>' + Am.n + '</b><span>Hinter der Mitte (zu weit)</span><b>' + pct(Am.over) + '</b>' +
       '<span>Vor der Mitte (zu kurz)</span><b>' + pct(Am.under) + '</b><span>Drüber hinaus + zurück</span><b>' + pct(Am.corrected) + '</b>' +
       '<span>Seitliche Streuung</span><b>±' + Am.sdAcross.toFixed(0) + ' px</b></div></div>' +
-      '<div class="card"><h2>Nach Sprungweite</h2><canvas id="cBins" height="120"></canvas>' +
+      '<div class="card" style="--i:1"><h2>' + UI.icon('route') + 'Nach Sprungweite</h2><canvas id="cBins" height="120"></canvas>' +
       (Am.horiz.n >= 4 && Am.vert.n >= 4 ? '<div class="kv"><span>Waagerecht (n=' + Am.horiz.n + ')</span><b>' + sign(Am.horiz.along) + ' px</b><span>Senkrecht (n=' + Am.vert.n + ')</span><b>' + sign(Am.vert.along) + ' px</b></div>' : '') + '</div>' +
-      '<div class="card"><h2>Timing</h2><div class="verdict">' + esc(timingVerdict) + '</div><canvas id="cHist" height="130"></canvas>' +
+      '<div class="card" style="--i:2"><h2>' + UI.icon('timer') + 'Timing</h2><div class="verdict">' + esc(timingVerdict) + '</div><canvas id="cHist" height="130"></canvas>' +
       '<div class="kv"><span>Unstable Rate</span><b>' + T.ur.toFixed(0) + '</b><span>Früh / spät</span><b>' + T.early + ' / ' + T.late + '</b>' +
       (T.byCat.jump.n >= 5 ? '<span>Sprünge Ø</span><b>' + sign(T.byCat.jump.mean, 1) + ' ms</b>' : '') +
       (T.byCat.stream.n >= 5 ? '<span>Streams Ø</span><b>' + sign(T.byCat.stream.mean, 1) + ' ms</b>' : '') +
       (keysBoth ? '<span>Linke Taste Ø</span><b>' + sign(T.byKey[1].mean, 1) + ' ms</b><span>Rechte Taste Ø</span><b>' + sign(T.byKey[2].mean, 1) + ' ms</b>' : '<span>Tasten</span><b>nur eine benutzt</b>') +
       '</div></div>' +
-      '<div class="card"><h2>Misses (' + rep.misses.n + ')</h2>' +
-      (causes.length ? causes.map((k) => '<div class="kv"><span>' + esc(CAUSE[k] || k) + '</span><b>' + rep.misses.causes[k] + '</b></div><div class="bar"><i style="width:' + Math.round((100 * rep.misses.causes[k]) / maxCause) + '%"></i></div>').join('') : '<div class="mut">Keine Misses 🎉</div>') +
+      '<div class="card" style="--i:3"><h2>' + UI.icon('circle-x') + 'Misses (' + rep.misses.n + ')</h2>' +
+      (causes.length ? causes.map((k) => '<div class="kv"><span>' + esc(CAUSE[k] || k) + '</span><b>' + rep.misses.causes[k] + '</b></div><div class="bar"><i style="width:' + Math.round((100 * rep.misses.causes[k]) / maxCause) + '%"></i></div>').join('') : '<div class="mut">Keine Misses – stark!</div>') +
       '</div>' +
-      '<div class="card"><h2>Slider (' + S.count + ')</h2><div class="kv"><span>Sliderbreaks</span><b>' + S.breaks + '</b><span>… zu früh losgelassen</span><b>' + S.released + '</b>' +
+      '<div class="card" style="--i:4"><h2>' + UI.icon('spline') + 'Slider (' + S.count + ')</h2><div class="kv"><span>Sliderbreaks</span><b>' + S.breaks + '</b><span>… zu früh losgelassen</span><b>' + S.released + '</b>' +
       '<span>… rausgerutscht</span><b>' + S.slipped + '</b><span>Sliderenden verpasst</span><b>' + S.tailMiss + '</b></div></div>' +
-      '<div class="card mut" title="Die Analyse spielt dein Replay mit den Regeln von osu!lazer nach. Hier der Vergleich mit lazers eigenem Ergebnis.">' +
-      '<h2>Abgleich mit osu!</h2>300/100/50/Miss laut osu!: ' + c.lazer.great + '/' + c.lazer.ok + '/' + c.lazer.meh + '/' + c.lazer.miss +
+      '<div class="card mut" style="--i:5" title="Die Analyse spielt dein Replay mit den Regeln von osu!lazer nach. Hier der Vergleich mit lazers eigenem Ergebnis.">' +
+      '<h2>' + UI.icon('check') + 'Abgleich mit osu!</h2>300/100/50/Miss laut osu!: ' + c.lazer.great + '/' + c.lazer.ok + '/' + c.lazer.meh + '/' + c.lazer.miss +
       '<br>Nachgerechnet: ' + c.sim.great + '/' + c.sim.ok + '/' + c.sim.meh + '/' + c.sim.miss + (c.spinners ? ' (' + c.spinners + ' Spinner nicht bewertet)' : '') + '</div>';
     drawScatter();
     drawBins();
@@ -237,7 +232,8 @@
   function prepCanvas(cv) {
     const dpr = window.devicePixelRatio || 1;
     const w = cv.clientWidth;
-    const h = parseInt(cv.getAttribute('height'), 10);
+    if (!cv.dataset.h) cv.dataset.h = cv.getAttribute('height');
+    const h = parseInt(cv.dataset.h, 10);
     cv.style.height = h + 'px';
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
@@ -808,7 +804,7 @@
   $('bNext').onclick = () => jumpError(1);
   for (const b of document.querySelectorAll('.sp')) b.onclick = () => setSpeed(parseFloat(b.dataset.s));
   window.addEventListener('keydown', (ev) => {
-    if (!rep || ev.target.tagName === 'SELECT') return;
+    if (!rep || !RV.active() || ev.target.tagName === 'SELECT' || ev.target.tagName === 'INPUT') return;
     if (ev.code === 'Space') {
       playing = !playing;
       stopAt = null;
@@ -821,42 +817,12 @@
     else if (ev.code === 'Digit2') setSpeed(0.5);
     else if (ev.code === 'Digit3') setSpeed(1);
   });
-  $('pick').addEventListener('change', () => openId($('pick').value));
-
-  // drag & drop of .osr files
-  let dragDepth = 0;
-  window.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    dragDepth++;
-    $('drop').classList.remove('hidden');
-  });
-  window.addEventListener('dragleave', () => {
-    if (--dragDepth <= 0) $('drop').classList.add('hidden');
-  });
-  window.addEventListener('dragover', (e) => e.preventDefault());
-  window.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    $('drop').classList.add('hidden');
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!f) return;
-    try {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const h = R.readHeader(bytes);
-      const osu = api ? await api.loadMapByMd5(h.beatmapMd5) : null;
-      if (!osu) return showEmpty('Die Beatmap zu diesem Replay ist nicht installiert.');
-      currentId = null;
-      load(bytes, osu);
-    } catch (err) {
-      showEmpty('Keine gültige osu!-Replay-Datei.');
-    }
-  });
 
   // ---------------------------------------------------------------- loop
   function loop(ts) {
     const dt = lastTs ? Math.min(100, ts - lastTs) : 0;
     lastTs = ts;
-    if (rep) {
+    if (rep && RV.active()) {
       if (playing) {
         t += dt * speed * rep.meta.rate;
         if (stopAt !== null && t >= stopAt) {
@@ -870,31 +836,21 @@
       t = Math.max(a, Math.min(b, t));
       drawViewer();
       drawTimeline();
-      $('bPlay').textContent = playing ? '⏸' : '▶';
+      if (RV.shownPlaying !== playing) {
+        RV.shownPlaying = playing;
+        $('bPlay').innerHTML = UI.icon(playing ? 'pause' : 'play');
+      }
       $('time').textContent = fmtS(t / rep.meta.rate) + ' / ' + fmtS(rep.proc.lastTime / rep.meta.rate) + (speed !== 1 ? ' · ' + speed + '×' : '');
     }
     requestAnimationFrame(loop);
   }
 
   // ---------------------------------------------------------------- boot
-  window.addEventListener('resize', resize);
-  async function boot() {
-    resize();
-    requestAnimationFrame(loop);
-    if (!api) return;
-    const init = await api.anaInit();
-    $('auto').checked = !!(init && init.autoAnalysis);
-    if (init && typeof init.testTip === 'number') testTip = init.testTip;
-    $('auto').onchange = () => api.setAnaSettings({ autoAnalysis: $('auto').checked });
-    api.onAnaOpen((d) => {
-      const id = d && typeof d === 'object' ? d.id : d;
-      const seek = d && typeof d === 'object' ? d.seek : undefined;
-      refreshList(id).then(() => {
-        if (id) openId(id, seek);
-      });
-    });
-    api.onAnaNew(() => refreshList());
-    await refreshList();
-  }
-  boot();
+  window.addEventListener('resize', () => RV.active() && resize());
+  RV.resize = resize;
+  RV.pause = () => {
+    playing = false;
+  };
+  $('bPlay').innerHTML = UI.icon('play');
+  requestAnimationFrame(loop);
 })();

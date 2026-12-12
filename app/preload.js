@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('trainer', {
   loadMapByMd5: (md5) => ipcRenderer.invoke('ana:map', md5),
   setAnaSettings: (patch) => ipcRenderer.send('ana:settings', patch),
   anaStats: (obj) => ipcRenderer.send('ana:stats', obj),
+  getSummaries: () => ipcRenderer.invoke('ana:summaries'),
+  putSummaries: (list) => ipcRenderer.send('ana:summaries:put', list),
+  getSetInfo: (setId) => ipcRenderer.invoke('ana:setinfo', setId),
   onAnaOpen: (cb) => ipcRenderer.on('ana:open', (_e, d) => cb(d)),
   onAnaNew: (cb) => ipcRenderer.on('ana:new', (_e, d) => cb(d)),
 });

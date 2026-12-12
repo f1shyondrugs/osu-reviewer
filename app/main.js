@@ -2,13 +2,17 @@
 // Reads the running osu! through tosu (local WebSocket), forwards map + song time to the pages and
 // manages the two views: a normal window (e.g. on the 2nd monitor) and a click-through overlay.
 'use strict';
-const { app, BrowserWindow, screen, globalShortcut, ipcMain, Tray, Menu, nativeImage, desktopCapturer } = require('electron');
+const { app, BrowserWindow, screen, globalShortcut, ipcMain, Tray, Menu, nativeImage, desktopCapturer, protocol, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Library } = require('./library.js');
+const { Online, SummaryStore } = require('./online.js');
+
+// images for the analysis pages (covers / backgrounds) come through this scheme
+protocol.registerSchemesAsPrivileged([{ scheme: 'reviewer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 // ------------------------------------------------------------------ args
 const ARGS = {};
@@ -58,6 +62,7 @@ let settings = {
   tosuHost: '127.0.0.1:24050',
   startTosu: true,
   autoAnalysis: true,
+  onlineInfo: true,
   analysisBounds: null,
   hotkeys: Object.assign({}, DEFAULT_HOTKEYS),
 };
@@ -316,7 +321,8 @@ function buildTray() {
       { label: 'Fenster anzeigen', type: 'checkbox', checked: !!settings.showWindow, accelerator: hk.window, click: () => toggleView('window') },
       { label: 'Overlay anzeigen', type: 'checkbox', checked: !!settings.showOverlay, accelerator: hk.overlay, click: () => toggleView('overlay') },
       { type: 'separator' },
-      { label: 'Analyse öffnen (letztes Play)', accelerator: hk.analysis, click: () => openAnalysis(null, false) },
+      { label: 'osu! Reviewer öffnen (Fortschritt, Maps, Replays)', click: () => openAnalysis(null, false, undefined, 'progress') },
+      { label: 'Analyse des letzten Plays', accelerator: hk.analysis, click: () => openAnalysis(null, false) },
       { label: 'Analyse nach jedem Play automatisch', type: 'checkbox', checked: settings.autoAnalysis !== false, click: () => setAutoAnalysis(settings.autoAnalysis === false) },
       { type: 'separator' },
       { label: 'Fenster auf …', submenu: sub('window') },
@@ -395,7 +401,7 @@ function createAnaWin() {
   const b = boundsUsable(settings.analysisBounds) ? settings.analysisBounds : { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
   const win = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#0a0a10',
-    autoHideMenuBar: true, title: 'osu! Trainer – Analyse', icon: appIcon(),
+    autoHideMenuBar: true, title: 'osu! Reviewer', icon: appIcon(),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
   const remember = () => {
@@ -419,11 +425,12 @@ function createAnaWin() {
   return win;
 }
 
-function openAnalysis(id, inactive, seek) {
-  const target = id || (lib && lib.latest() ? lib.latest().id : null);
+// id: replay to open (null = latest); view: open the hub on that page instead of a replay
+function openAnalysis(id, inactive, seek, view) {
+  const target = view ? null : id || (lib && lib.latest() ? lib.latest().id : null);
   const w = anaWin && !anaWin.isDestroyed() ? anaWin : createAnaWin();
   const send = () => {
-    if (!w.isDestroyed()) w.webContents.send('ana:open', { id: target, seek });
+    if (!w.isDestroyed()) w.webContents.send('ana:open', { id: target, seek, view: view || null });
   };
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
   else send();
@@ -442,6 +449,36 @@ function setAutoAnalysis(on) {
   saveSettings();
   buildTray();
   toast(on ? 'Analyse nach jedem Play: an' : 'Analyse nach jedem Play: aus');
+}
+
+let online = null;
+let summaries = null;
+
+// keep a local copy of the background of every map you play (offline banner for unsubmitted maps)
+function captureBackground(md5) {
+  if (!online || online.hasBg(md5)) return;
+  setTimeout(() => {
+    if (tosu.bgSum !== md5) return; // map changed again meanwhile
+    const req = http.get('http://' + settings.tosuHost + '/files/beatmap/background', { timeout: 5000 }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 20 * 1024 * 1024) req.destroy();
+        else chunks.push(c);
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200 || tosu.bgSum !== md5) return;
+        try {
+          if (online.saveBg(md5, Buffer.concat(chunks), String(res.headers['content-type'] || ''))) log('bg-saved', { md5 });
+        } catch (e) {
+          /* ignore */
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => {});
+  }, 1500);
 }
 
 async function mapTextFor(md5) {
@@ -516,6 +553,11 @@ function onTosuMessage(text, recv) {
   if (lib && libKey !== tosu.libKey) {
     tosu.libKey = libKey;
     lib.configure({ client: String(j.client || ''), songs: typeof f.songs === 'string' ? f.songs : '', game: typeof f.game === 'string' ? f.game : '' });
+  }
+  const sum = String(bmap.checksum || '');
+  if (sum && sum !== tosu.bgSum) {
+    tosu.bgSum = sum;
+    captureBackground(sum);
   }
   tosu.last = {
     connected: true,
@@ -684,6 +726,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll();
     clearTimeout(saveTimer);
     saveSettingsNow();
+    if (summaries) summaries.flush();
     if (tosu.child) {
       try {
         tosu.child.kill(); // only the tosu we started ourselves
@@ -706,13 +749,17 @@ if (!app.requestSingleInstanceLock()) {
     if (o && typeof o === 'object') log('stats', o);
   });
   ipcMain.handle('ana:init', () => ({
-    autoAnalysis: settings.autoAnalysis !== false, hotkey: settings.hotkeys.analysis,
+    autoAnalysis: settings.autoAnalysis !== false, onlineInfo: settings.onlineInfo !== false, hotkey: settings.hotkeys.analysis,
     testTip: ARGS['ana-tip'] !== undefined ? parseInt(ARGS['ana-tip'], 10) || 0 : null, // test hook: auto-play an example
+    tour: !!ARGS['ana-tour'], // test hook: visit all views
   }));
   ipcMain.on('ana:stats', (_e, o) => {
     if (o && typeof o === 'object') log('ana-stats', o);
   });
-  ipcMain.handle('ana:list', () => ({ replays: lib ? lib.list(80) : [], scanning: !!(lib && lib.scanning) }));
+  ipcMain.handle('ana:list', () => ({ replays: lib ? lib.list() : [], scanning: !!(lib && lib.scanning) }));
+  ipcMain.handle('ana:summaries', () => (summaries ? summaries.all() : {}));
+  ipcMain.on('ana:summaries:put', (_e, list) => summaries && summaries.put(list));
+  ipcMain.handle('ana:setinfo', (_e, setId) => (online ? online.setInfo(setId) : null));
   ipcMain.handle('ana:load', async (_e, id) => {
     if (!lib || typeof id !== 'string') return { ok: false };
     const e = lib.replays.get(id);
@@ -725,6 +772,10 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('ana:map', (_e, md5) => mapTextFor(md5));
   ipcMain.on('ana:settings', (_e, p) => {
     if (p && typeof p.autoAnalysis === 'boolean') setAutoAnalysis(p.autoAnalysis);
+    if (p && typeof p.onlineInfo === 'boolean') {
+      settings.onlineInfo = p.onlineInfo;
+      saveSettings();
+    }
   });
 
   app.whenReady().then(() => {
@@ -736,6 +787,28 @@ if (!app.requestSingleInstanceLock()) {
       if (settings.autoAnalysis !== false && !ARGS.demo) openAnalysis(e.id, true);
     };
     lib.configure({});
+    online = new Online({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
+    summaries = new SummaryStore(path.join(app.getPath('userData'), 'summaries.json'));
+    protocol.handle('reviewer', async (req) => {
+      try {
+        const u = new URL(req.url);
+        const seg = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+        let buf = null;
+        let type = 'image/jpeg';
+        if (u.hostname === 'cover') buf = await online.cover(seg[0], seg[1] || 'cover');
+        else if (u.hostname === 'bg') {
+          const r = online.bg(seg[0]);
+          if (r) {
+            buf = r.buf;
+            type = r.type;
+          }
+        }
+        if (!buf) return new Response('', { status: 404 });
+        return new Response(buf, { headers: { 'content-type': type, 'cache-control': 'max-age=86400' } });
+      } catch (e) {
+        return new Response('', { status: 500 });
+      }
+    });
 
     const list = displayList();
     if (typeof ARGS.show === 'string') {
@@ -794,7 +867,8 @@ if (!app.requestSingleInstanceLock()) {
     if (ARGS.analyze) {
       // test hook: --analyze[=<replay id>] [--ana-seek=<ms>] opens the analysis without focus
       const seek = parseFloat(ARGS['ana-seek']);
-      const go = () => openAnalysis(typeof ARGS.analyze === 'string' ? ARGS.analyze : null, true, isFinite(seek) ? seek : undefined);
+      const v = typeof ARGS['ana-view'] === 'string' ? ARGS['ana-view'] : null;
+      const go = () => openAnalysis(typeof ARGS.analyze === 'string' ? ARGS.analyze : null, true, isFinite(seek) ? seek : undefined, v);
       const wait = () => (lib.scanning ? setTimeout(wait, 300) : go());
       setTimeout(wait, 500);
     }

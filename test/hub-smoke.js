@@ -1,0 +1,98 @@
+// Dev smoke test of the hub UI in jsdom with a fake main-process API and real replays.
+// usage: NODE_PATH=/tmp/jsd/node_modules node test/hub-smoke.js <dir with .osr + <md5>.osu>
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+const dir = process.argv[2];
+const app = path.join(__dirname, '..', 'app');
+const html = fs.readFileSync(path.join(app, 'analysis.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'file:///app/analysis.html' });
+const w = dom.window;
+const errors = [];
+w.addEventListener('error', (e) => errors.push(String(e.message)));
+// canvas stub: every method is a no-op, gradients too
+const noop = () => {};
+const ctx = new Proxy({}, {
+  get: (_t, k) => (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop: noop }) : k === 'measureText' ? () => ({ width: 50 }) : noop),
+  set: () => true,
+});
+w.HTMLCanvasElement.prototype.getContext = () => ctx;
+w.matchMedia = () => ({ matches: true, addListener: noop });
+w.TextDecoder = require('util').TextDecoder; // Electron has it; jsdom does not
+Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { get: () => 800 });
+Object.defineProperty(w.HTMLElement.prototype, 'clientHeight', { get: () => 400 });
+
+const R = require(path.join(app, 'replay.js'));
+const crypto = require('crypto');
+const files = fs.readdirSync(dir).filter((f) => f.endsWith('.osr'));
+const entries = [];
+const raw = {};
+for (const f of files) {
+  const b = fs.readFileSync(path.join(dir, f));
+  const h = R.readHeader(b);
+  const id = crypto.createHash('sha1').update(f).digest('hex').slice(0, 16);
+  const osuF = path.join(dir, h.beatmapMd5 + '.osu');
+  const osu = fs.existsSync(osuF) ? fs.readFileSync(osuF, 'utf8') : null;
+  const meta = (k) => (osu && (new RegExp('^' + k + ':(.*)$', 'm').exec(osu) || [])[1] || '').trim();
+  const n = h.n300 + h.n100 + h.n50 + h.nMiss;
+  entries.push({ id, mtimeMs: 1, md5: h.beatmapMd5, player: h.player, date: h.timestamp, mods: R.modList(h.mods), n300: h.n300, n100: h.n100, n50: h.n50, miss: h.nMiss, combo: h.maxCombo,
+    acc: (300 * h.n300 + 100 * h.n100 + 50 * h.n50) / (300 * n), title: meta('Title'), artist: meta('Artist'), version: meta('Version'), creator: meta('Creator'),
+    setId: +meta('BeatmapSetID') || 0, beatmapId: +meta('BeatmapID') || 0, hasMap: !!osu });
+  raw[id] = { osr: new Uint8Array(b), osu };
+}
+let stored = {};
+const listeners = {};
+w.trainer = {
+  anaInit: async () => ({ autoAnalysis: true, onlineInfo: true }),
+  listReplays: async () => ({ replays: entries.slice().sort((a, b) => b.date - a.date), scanning: false }),
+  loadReplay: async (id) => ({ ok: true, osr: raw[id].osr, osu: raw[id].osu }),
+  loadMapByMd5: async () => null,
+  getSummaries: async () => stored,
+  putSummaries: (l) => l.forEach((s) => (stored[s.id] = s)),
+  getSetInfo: async (id) => ({ status: 'ranked', beatmaps: [{ id: 0, checksum: entries.find((e) => e.setId === id).md5, stars: 4.2, cs: 4, ar: 9, od: 8, hp: 5, bpm: 180, length: 120 }] }),
+  setAnaSettings: noop, anaStats: (o) => (o.error ? errors.push('anaStats: ' + JSON.stringify(o)) : null),
+  onAnaOpen: (cb) => (listeners.open = cb), onAnaNew: (cb) => (listeners.nw = cb),
+};
+for (const f of ['parser.js', 'replay.js', 'analysis.js', 'ui/icons.js', 'ui/util.js', 'ui/charts.js', 'analysis-ui.js', 'ui/hub.js']) {
+  try {
+    w.eval(fs.readFileSync(path.join(app, f), 'utf8'));
+  } catch (e) {
+    errors.push(f + ': ' + e.stack);
+  }
+}
+const $ = (s) => w.document.querySelector(s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  await sleep(3000);
+  console.log('summaries', Object.keys(stored).length, 'of', entries.length);
+  const prog = $('#v-progress');
+  console.log('progress tiles', prog.querySelectorAll('.tile').length, 'charts', prog.querySelectorAll('canvas[data-metric]').length, 'rows', prog.querySelectorAll('.rrow').length);
+  console.log('trends', [...prog.querySelectorAll('.chartCard .trend')].map((t) => t.textContent).join(' | '));
+  console.log('bars', [...prog.querySelectorAll('.barRow span')].map((t) => t.textContent).join(', '));
+  $('.tab[data-v="maps"]').click();
+  await sleep(200);
+  console.log('maps cards', $('#v-maps').querySelectorAll('.mcard').length, 'view on', $('#v-maps').classList.contains('on'));
+  $('#v-maps .mcard').click();
+  await sleep(300);
+  const mv = $('#v-map');
+  console.log('map view', mv.classList.contains('on'), 'title', mv.querySelector('h1') && mv.querySelector('h1').textContent, 'rows', mv.querySelectorAll('.rrow').length, 'heat', !!mv.querySelector('#heatCv'), 'facts', mv.querySelectorAll('.fact').length);
+  mv.querySelector('.rrow').click();
+  await sleep(600);
+  console.log('replay view', $('#v-replay').classList.contains('on'), 'tips', $('#tips').querySelectorAll('.tip').length, 'hero', !!$('#rvHero .grade'), 'charts', $('#charts').querySelectorAll('.card').length);
+  $('#rvBack').click();
+  await sleep(200);
+  console.log('back ->', [...w.document.querySelectorAll('.view.on')].map((v) => v.id).join(','));
+  $('.tab[data-v="replays"]').click();
+  await sleep(200);
+  console.log('replays rows', $('#v-replays').querySelectorAll('.rrow').length);
+  $('#q').value = 'backstabber';
+  $('#q').dispatchEvent(new w.Event('input'));
+  await sleep(300);
+  console.log('search rows', $('#v-replays').querySelectorAll('.rrow').length);
+  listeners.open({ id: entries[0].id, seek: 30000 });
+  await sleep(600);
+  console.log('ana:open ->', [...w.document.querySelectorAll('.view.on')].map((v) => v.id).join(','));
+  console.log('ERRORS', errors.length ? errors.join('\n') : 'none');
+  process.exit(0);
+})();

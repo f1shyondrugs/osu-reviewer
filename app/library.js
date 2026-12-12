@@ -34,7 +34,10 @@ function osuMeta(text) {
     const m = new RegExp('^' + k + ':(.*)$', 'm').exec(text);
     return m ? m[1].trim() : '';
   };
-  return { title: get('Title'), artist: get('Artist'), version: get('Version'), creator: get('Creator'), mode: parseInt(get('Mode') || '0', 10) || 0 };
+  return {
+    title: get('Title'), artist: get('Artist'), version: get('Version'), creator: get('Creator'), mode: parseInt(get('Mode') || '0', 10) || 0,
+    setId: parseInt(get('BeatmapSetID'), 10) || 0, beatmapId: parseInt(get('BeatmapID'), 10) || 0,
+  };
 }
 
 class Library {
@@ -57,7 +60,7 @@ class Library {
     if (!this.cacheFile) return;
     try {
       const c = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8'));
-      if (c && c.v === 1) {
+      if (c && c.v === 2) {
         for (const [p, s] of c.seen || []) this.seen.set(p, s);
         for (const [k, m] of c.maps || []) this.maps.set(k, m);
         for (const e of c.replays || []) this.replays.set(e.id, e);
@@ -69,7 +72,7 @@ class Library {
   saveCache() {
     if (!this.cacheFile) return;
     try {
-      const c = { v: 1, seen: [...this.seen], maps: [...this.maps], replays: [...this.replays.values()] };
+      const c = { v: 2, seen: [...this.seen], maps: [...this.maps], replays: [...this.replays.values()] };
       fs.writeFileSync(this.cacheFile, JSON.stringify(c));
     } catch (e) {
       this.log('library-cache-failed', { msg: String(e && e.message) });
@@ -233,10 +236,13 @@ class Library {
     for (const e of this.replays.values()) {
       if (!fs.existsSync(e.path)) continue;
       const m = this.maps.get(e.md5);
-      out.push(Object.assign({}, e, { path: undefined, title: m ? m.title : '', artist: m ? m.artist : '', version: m ? m.version : '', hasMap: !!m }));
+      out.push(Object.assign({}, e, {
+        path: undefined, title: m ? m.title : '', artist: m ? m.artist : '', version: m ? m.version : '', creator: m ? m.creator : '',
+        setId: m ? m.setId || 0 : 0, beatmapId: m ? m.beatmapId || 0 : 0, hasMap: !!m,
+      }));
     }
     out.sort((a, b) => b.date - a.date);
-    return out.slice(0, limit || 80);
+    return out.slice(0, limit || 5000);
   }
 
   latest() {
