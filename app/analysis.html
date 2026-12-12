@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>osu! Trainer – Analyse</title>
+<style>
+  :root { --bg: #0a0a10; --card: #141622; --card2: #1b1e2e; --line: #2c3046; --fg: #e8e8f0; --mut: #8f96b8;
+          --great: #5ec8ff; --ok: #7bd25a; --meh: #ffc94a; --miss: #ff4d5e; --brk: #c77dff; --acc: #ff66aa; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.45 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #0e0f18; min-width: 0; }
+  header select { max-width: 340px; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+  #title { flex: 1; min-width: 0; }
+  #title b { font-size: 15px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title span { color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .chip { background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+  .chip.g { color: var(--great); } .chip.o { color: var(--ok); } .chip.m { color: var(--meh); } .chip.x { color: var(--miss); }
+  header label { display: flex; align-items: center; gap: 6px; color: var(--mut); white-space: nowrap; }
+  main { display: grid; grid-template-columns: 340px minmax(0, 1fr) 330px; grid-template-areas: "tips viewer charts"; gap: 12px; padding: 12px; min-height: 0; }
+  @media (max-width: 1350px) {
+    main { grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: 1fr 1fr; grid-template-areas: "tips viewer" "charts viewer"; }
+  }
+  #tips { grid-area: tips; overflow: auto; min-height: 0; }
+  #charts { grid-area: charts; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  #viewerBox { grid-area: viewer; display: grid; grid-template-rows: 1fr auto 110px; gap: 8px; min-height: 0; min-width: 0; }
+  #viewer, #timeline { width: 100%; height: 100%; display: block; background: #07070c; border: 1px solid var(--line); border-radius: 10px; min-height: 0; }
+  #timeline { cursor: pointer; }
+  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .controls button, .tip button { background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  .controls button:hover, .tip button:hover { background: #262a40; }
+  .controls .sp.on { border-color: var(--acc); color: var(--acc); }
+  .controls .time { margin-left: auto; color: var(--mut); font-variant-numeric: tabular-nums; }
+  .controls label { color: var(--mut); display: flex; gap: 4px; align-items: center; }
+  h2 { font-size: 12px; letter-spacing: .07em; text-transform: uppercase; color: var(--mut); margin: 2px 0 8px; }
+  .tip { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+  .tip:hover { border-color: #444a6a; }
+  .tip.active { border-color: var(--acc); }
+  .tip .hd { display: flex; gap: 8px; align-items: baseline; }
+  .tip .ic { width: 22px; text-align: center; font-size: 16px; }
+  .tip .tt { font-weight: 600; font-size: 14px; }
+  .tip .tx { color: #c4c8dc; margin: 4px 0 0 30px; }
+  .tip .ex { display: flex; gap: 6px; align-items: center; margin: 8px 0 0 30px; color: var(--mut); }
+  .tip.top { background: linear-gradient(180deg, #1f1726, var(--card)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .card canvas { width: 100%; display: block; margin-top: 6px; }
+  .verdict { font-size: 15px; font-weight: 600; }
+  .verdict.bad { color: var(--miss); } .verdict.warn { color: var(--meh); } .verdict.good { color: var(--ok); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin-top: 6px; color: #c4c8dc; }
+  .kv b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .mut { color: var(--mut); }
+  .bar { height: 6px; background: #262a3d; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
+  .bar i { display: block; height: 100%; background: var(--miss); }
+  #empty { position: fixed; inset: 60px 0 0 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--mut); font-size: 15px; text-align: center; padding: 20px; }
+  #empty b { color: var(--fg); font-size: 18px; }
+  .hidden { display: none !important; }
+  #drop { position: fixed; inset: 0; background: rgba(255, 102, 170, .12); border: 3px dashed var(--acc); display: flex; align-items: center; justify-content: center; font-size: 22px; pointer-events: none; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #2c3046; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <select id="pick" title="Replay auswählen"></select>
+  <div id="title"><b>Analyse</b><span>Wähle ein Replay oder spiele eine Map.</span></div>
+  <div class="chips" id="chips"></div>
+  <label title="Nach jedem Play automatisch öffnen"><input type="checkbox" id="auto"> Auto</label>
+</header>
+<main id="main" class="hidden">
+  <section id="tips"></section>
+  <section id="viewerBox">
+    <canvas id="viewer"></canvas>
+    <div class="controls">
+      <button id="bPrev" title="Vorheriger Fehler (P)">⏮ Fehler</button>
+      <button id="bBack" title="2 s zurück (←)">−2s</button>
+      <button id="bPlay" title="Abspielen/Pause (Leertaste)">▶</button>
+      <button id="bFwd" title="2 s vor (→)">+2s</button>
+      <button id="bNext" title="Nächster Fehler (N)">Fehler ⏭</button>
+      <button class="sp" data-s="0.25">¼×</button><button class="sp" data-s="0.5">½×</button><button class="sp on" data-s="1">1×</button>
+      <label><input type="checkbox" id="optIdeal" checked> Ideallinie</label>
+      <label><input type="checkbox" id="optTrail" checked> Cursor-Spur</label>
+      <span class="time" id="time">0:00</span>
+    </div>
+    <canvas id="timeline"></canvas>
+  </section>
+  <section id="charts"></section>
+</main>
+<div id="empty"><b>Noch kein Replay geladen</b><span>Spiel eine Map in osu! – danach erscheint die Analyse hier automatisch.<br>Oder ein Replay (.osr) oben auswählen bzw. hier hineinziehen.</span></div>
+<div id="drop" class="hidden">.osr-Replay hier ablegen</div>
+<script src="parser.js"></script>
+<script src="replay.js"></script>
+<script src="analysis.js"></script>
+<script src="analysis-ui.js"></script>
+</body>
+</html>

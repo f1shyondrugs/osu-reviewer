@@ -1,0 +1,22 @@
+{
+  "name": "osu-reviewer",
+  "productName": "osu! Trainer",
+  "version": "1.1.0",
+  "description": "Shows the osu! beatmap you are playing live on a second monitor or as an overlay, and analyses your replays (overflick, timing, slider breaks).",
+  "main": "app/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "f1shyondrugs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/f1shyondrugs/osu-reviewer.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/selftest.js",
+    "check": "node --check app/main.js && node --check app/renderer.js && node --check app/analysis-ui.js && node --check app/library.js && node test/selftest.js"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

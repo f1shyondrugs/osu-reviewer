@@ -1,0 +1,31 @@
+osu file format v14
+
+[General]
+StackLeniency: 0.7
+Mode: 0
+
+[Metadata]
+Title:Selftest
+Artist:osu-reviewer
+Creator:test
+Version:Synthetic
+
+[Difficulty]
+HPDrainRate:5
+CircleSize:4
+OverallDifficulty:5
+ApproachRate:9
+SliderMultiplier:1.4
+SliderTickRate:1
+
+[TimingPoints]
+1000,500,4,2,0,100,1,0
+
+[HitObjects]
+100,100,1000,1,0
+300,100,1500,1,0
+300,300,2000,1,0
+100,300,2500,1,0
+100,100,3000,2,0,L|300:100,1,200
+400,300,4500,2,0,L|400:100,1,200
+256,192,6000,1,0

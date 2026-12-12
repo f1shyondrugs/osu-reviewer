@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>osu! Trainer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body.window { background: #0a0a10; color: #e8e8f0; }
+  body.overlay { background: transparent; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #gear { position: absolute; right: 10px; top: 8px; width: 30px; height: 30px; border-radius: 8px; border: 1px solid #33384a;
+          background: #161824; color: #cfd3e6; font-size: 16px; cursor: pointer; }
+  #gear:hover { background: #22263a; }
+  #panel { position: absolute; right: 10px; top: 46px; width: 330px; max-height: calc(100% - 60px); overflow: auto; box-sizing: border-box;
+           background: rgba(18, 20, 32, 0.96); border: 1px solid #33384a; border-radius: 12px; padding: 12px 14px; font-size: 13px; }
+  #panel h3 { margin: 10px 0 6px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #8f96b8; }
+  #panel h3:first-child { margin-top: 0; }
+  #panel label { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  #panel label.range { display: grid; grid-template-columns: 1fr 64px; gap: 2px 8px; }
+  #panel label.range input { grid-column: 1 / 3; width: 100%; }
+  #panel label.range b { text-align: right; font-weight: 600; color: #ffd166; }
+  #panel .keys { color: #8f96b8; line-height: 1.6; }
+  #panel kbd { background: #262a3d; border-radius: 4px; padding: 1px 5px; color: #e8e8f0; font-family: inherit; }
+  body.overlay #gear, body.overlay #panel { display: none; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<button id="gear" title="Einstellungen (S)">&#9881;</button>
+<div id="panel" class="hidden"></div>
+<script src="parser.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

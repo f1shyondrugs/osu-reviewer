@@ -1,0 +1,807 @@
+// osu! Trainer - main process.
+// Reads the running osu! through tosu (local WebSocket), forwards map + song time to the pages and
+// manages the two views: a normal window (e.g. on the 2nd monitor) and a click-through overlay.
+'use strict';
+const { app, BrowserWindow, screen, globalShortcut, ipcMain, Tray, Menu, nativeImage, desktopCapturer } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { Library } = require('./library.js');
+
+// ------------------------------------------------------------------ args
+const ARGS = {};
+for (const a of process.argv.slice(1)) {
+  const m = /^--([a-z-]+)(?:=(.*))?$/.exec(a);
+  if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2];
+}
+app.setName('osu-trainer');
+if (typeof ARGS['user-data'] === 'string') app.setPath('userData', path.resolve(ARGS['user-data']));
+// the views are almost never the focused window, so they must keep rendering in the background
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+
+const STATS_FILE = typeof ARGS.stats === 'string' ? path.resolve(ARGS.stats) : null;
+function log(ev, data) {
+  if (!STATS_FILE) return;
+  try {
+    fs.appendFileSync(STATS_FILE, JSON.stringify(Object.assign({ t: Date.now(), ev }, data || {})) + '\n');
+  } catch (e) {
+    /* logging must never break the app */
+  }
+}
+
+// -------------------------------------------------------------- settings
+const RENDER_KEYS = {
+  offsetMs: 'n', frameComp: 'b', approach: 'b', paths: 'b', cursor: 'b', numbers: 'b', hiddenPreview: 'b', viewAr: 'n',
+  timeline: 'b', frame: 'b', overlayFill: 'n', overlayAlpha: 'n', calibX: 'n', calibY: 'n', calibScale: 'n', showOverlay: 'b',
+};
+const DEFAULT_HOTKEYS = {
+  window: 'Ctrl+Alt+W',
+  overlay: 'Ctrl+Alt+O',
+  display: 'Ctrl+Alt+D',
+  overlayDisplay: 'Ctrl+Alt+Shift+D',
+  paths: 'Ctrl+Alt+P',
+  hidden: 'Ctrl+Alt+I',
+  offsetUp: 'Ctrl+Alt+PageUp',
+  offsetDown: 'Ctrl+Alt+PageDown',
+  analysis: 'Ctrl+Alt+A',
+};
+let settings = {
+  showWindow: true,
+  showOverlay: false,
+  windowDisplayId: null,
+  overlayDisplayId: null,
+  windowBounds: null,
+  tosuHost: '127.0.0.1:24050',
+  startTosu: true,
+  autoAnalysis: true,
+  analysisBounds: null,
+  hotkeys: Object.assign({}, DEFAULT_HOTKEYS),
+};
+let settingsFile = '';
+let saveTimer = null;
+
+function loadSettings() {
+  settingsFile = path.join(app.getPath('userData'), 'settings.json');
+  try {
+    const s = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    if (s && typeof s === 'object') {
+      const hk = Object.assign({}, DEFAULT_HOTKEYS, s.hotkeys && typeof s.hotkeys === 'object' ? s.hotkeys : {});
+      settings = Object.assign(settings, s, { hotkeys: hk });
+    }
+  } catch (e) {
+    /* first start or unreadable file -> defaults */
+  }
+  if (typeof settings.tosuHost !== 'string' || !/^[A-Za-z0-9.\-]+:\d{1,5}$/.test(settings.tosuHost)) settings.tosuHost = '127.0.0.1:24050';
+}
+function saveSettingsNow() {
+  if (!settingsFile) return;
+  try {
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+  } catch (e) {
+    log('settings-save-failed', { msg: String(e && e.message) });
+  }
+}
+function saveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettingsNow, 400);
+}
+function renderSettings() {
+  const o = {};
+  for (const k of Object.keys(RENDER_KEYS)) if (settings[k] !== undefined) o[k] = settings[k];
+  return o;
+}
+function applyPatch(patch) {
+  if (!patch || typeof patch !== 'object') return false;
+  let changed = false;
+  for (const k of Object.keys(patch)) {
+    const kind = RENDER_KEYS[k];
+    const v = patch[k];
+    if (!kind) continue;
+    if (kind === 'b' && typeof v !== 'boolean') continue;
+    if (kind === 'n' && !(typeof v === 'number' && isFinite(v))) continue;
+    if (settings[k] !== v) {
+      settings[k] = v;
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveSettings();
+    broadcast('settings', renderSettings());
+    syncWindows();
+    buildTray();
+  }
+  return changed;
+}
+
+// --------------------------------------------------------------- windows
+const wins = { window: null, overlay: null };
+let quitting = false;
+
+function broadcast(channel, payload) {
+  for (const k of Object.keys(wins)) {
+    const w = wins[k];
+    if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(channel, payload);
+  }
+}
+function toast(text) {
+  broadcast('toast', text);
+}
+function displayList() {
+  return screen.getAllDisplays().slice().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+}
+function displayLabel(d, i) {
+  const primary = d.id === screen.getPrimaryDisplay().id;
+  return 'Monitor ' + (i + 1) + ' (' + d.size.width + '×' + d.size.height + (primary ? ', Hauptmonitor' : '') + ')';
+}
+function displayFor(kind) {
+  const list = displayList();
+  const primary = screen.getPrimaryDisplay();
+  const id = kind === 'overlay' ? settings.overlayDisplayId : settings.windowDisplayId;
+  const found = list.find((d) => d.id === id);
+  if (found) return found;
+  if (kind === 'overlay') return primary; // where osu! normally runs
+  return list.find((d) => d.id !== primary.id) || primary; // window: prefer the 2nd monitor
+}
+function windowBoundsFor(d) {
+  const wa = d.workArea;
+  if (d.id !== screen.getPrimaryDisplay().id) return { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
+  const w = Math.min(1280, wa.width);
+  const h = Math.min(800, wa.height);
+  return { x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h };
+}
+function boundsUsable(b) {
+  if (!b || ![b.x, b.y, b.width, b.height].every((v) => typeof v === 'number' && isFinite(v))) return false;
+  if (b.width < 320 || b.height < 240) return false;
+  return displayList().some((d) => {
+    const wa = d.workArea;
+    return b.x < wa.x + wa.width - 80 && b.x + b.width > wa.x + 80 && b.y < wa.y + wa.height - 80 && b.y >= wa.y - 10;
+  });
+}
+
+function createWin(mode) {
+  const overlay = mode === 'overlay';
+  const d = displayFor(mode);
+  const webPreferences = {
+    preload: path.join(__dirname, 'preload.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    backgroundThrottling: false,
+  };
+  let win;
+  if (overlay) {
+    win = new BrowserWindow({
+      x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+      show: false, transparent: true, frame: false, focusable: false, skipTaskbar: true, resizable: false,
+      hasShadow: false, fullscreenable: false, minimizable: false, maximizable: false, title: 'osu! Trainer Overlay',
+      icon: appIcon(), webPreferences,
+    });
+    win.setIgnoreMouseEvents(true);
+    win.setAlwaysOnTop(true, 'screen-saver');
+  } else {
+    const b = boundsUsable(settings.windowBounds) ? settings.windowBounds : windowBoundsFor(d);
+    win = new BrowserWindow({
+      x: b.x, y: b.y, width: b.width, height: b.height, minWidth: 480, minHeight: 360,
+      show: false, backgroundColor: '#0a0a10', autoHideMenuBar: true, title: 'osu! Trainer', icon: appIcon(), webPreferences,
+    });
+    const remember = () => {
+      if (win.isDestroyed() || win.isMinimized()) return;
+      settings.windowBounds = win.getBounds();
+      saveSettings();
+    };
+    win.on('resize', remember);
+    win.on('move', remember);
+    win.on('close', () => {
+      // closing the window with X: keep running only if the overlay is still in use
+      if (quitting) return;
+      settings.showWindow = false;
+      if (!settings.showOverlay) {
+        settings.showWindow = true; // so the next start shows something again
+        saveSettingsNow();
+        setImmediate(() => app.quit());
+      } else {
+        saveSettings();
+        buildTray();
+      }
+    });
+  }
+  wins[mode] = win;
+  win.on('focus', () => log('focus', { mode, bounds: win.getBounds() }));
+  win.on('closed', () => {
+    if (wins[mode] === win) wins[mode] = null;
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // never take the keyboard focus away from the game
+  const reveal = () => {
+    if (!win.isDestroyed() && !win.isVisible()) {
+      win.showInactive();
+      // Windows clamps new windows to the work area (taskbar); the overlay must cover the full display
+      if (overlay) placeOverlay();
+      log('shown', { mode, bounds: win.getBounds(), focused: win.isFocused(), display: d.id });
+    }
+  };
+  win.once('ready-to-show', reveal);
+  win.webContents.once('did-finish-load', () => setTimeout(reveal, 150));
+  win.loadFile(path.join(__dirname, 'index.html'), { query: { mode } });
+  return win;
+}
+
+function syncWindows() {
+  for (const mode of ['window', 'overlay']) {
+    const want = mode === 'window' ? settings.showWindow : settings.showOverlay;
+    const w = wins[mode];
+    if (want && !w) createWin(mode);
+    else if (!want && w && !w.isDestroyed()) {
+      wins[mode] = null;
+      w.destroy();
+    }
+  }
+}
+function placeOverlay() {
+  const w = wins.overlay;
+  if (!w || w.isDestroyed()) return;
+  const d = displayFor('overlay');
+  w.setBounds({ x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height });
+  w.setAlwaysOnTop(true, 'screen-saver');
+}
+function setDisplay(kind, id) {
+  if (kind === 'overlay') {
+    settings.overlayDisplayId = id;
+    placeOverlay();
+  } else {
+    settings.windowDisplayId = id;
+    settings.windowBounds = null;
+    const w = wins.window;
+    if (w && !w.isDestroyed()) w.setBounds(windowBoundsFor(displayFor('window')));
+  }
+  saveSettings();
+  buildTray();
+}
+function cycleDisplay(kind) {
+  const list = displayList();
+  if (list.length < 2) return toast('Nur ein Monitor vorhanden');
+  const cur = displayFor(kind);
+  const i = list.findIndex((d) => d.id === cur.id);
+  const next = list[(i + 1) % list.length];
+  setDisplay(kind, next.id);
+  toast((kind === 'overlay' ? 'Overlay: ' : 'Fenster: ') + displayLabel(next, list.indexOf(next)));
+}
+
+// ------------------------------------------------------------ tray + icon
+let iconCache = null;
+function appIcon() {
+  if (iconCache) return iconCache;
+  const n = 32;
+  const buf = Buffer.alloc(n * n * 4);
+  const cov = (v) => Math.max(0, Math.min(1, v));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dist = Math.hypot(x - 15.5, y - 15.5);
+      const ring = cov(14.5 - dist) * cov(dist - 9.5); // pink ring
+      const dot = cov(4.5 - dist); // white centre
+      const a = Math.max(ring, dot);
+      const r = dot > ring ? 255 : 255;
+      const g = dot > ring ? 255 : 102;
+      const b = dot > ring ? 255 : 170;
+      const i = (y * n + x) * 4;
+      buf[i] = Math.round(b * a); // BGRA, premultiplied
+      buf[i + 1] = Math.round(g * a);
+      buf[i + 2] = Math.round(r * a);
+      buf[i + 3] = Math.round(255 * a);
+    }
+  }
+  iconCache = nativeImage.createFromBitmap(buf, { width: n, height: n });
+  return iconCache;
+}
+let tray = null;
+function buildTray() {
+  if (!tray) return;
+  const list = displayList();
+  const sub = (kind) =>
+    list.map((d, i) => ({
+      label: displayLabel(d, i),
+      type: 'radio',
+      checked: displayFor(kind).id === d.id,
+      click: () => setDisplay(kind, d.id),
+    }));
+  const hk = settings.hotkeys || {};
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Fenster anzeigen', type: 'checkbox', checked: !!settings.showWindow, accelerator: hk.window, click: () => toggleView('window') },
+      { label: 'Overlay anzeigen', type: 'checkbox', checked: !!settings.showOverlay, accelerator: hk.overlay, click: () => toggleView('overlay') },
+      { type: 'separator' },
+      { label: 'Analyse öffnen (letztes Play)', accelerator: hk.analysis, click: () => openAnalysis(null, false) },
+      { label: 'Analyse nach jedem Play automatisch', type: 'checkbox', checked: settings.autoAnalysis !== false, click: () => setAutoAnalysis(settings.autoAnalysis === false) },
+      { type: 'separator' },
+      { label: 'Fenster auf …', submenu: sub('window') },
+      { label: 'Overlay auf …', submenu: sub('overlay') },
+      { type: 'separator' },
+      { label: 'Pfade zwischen den Objekten', type: 'checkbox', checked: settings.paths !== false, click: () => applyPatch({ paths: settings.paths === false }) },
+      { label: 'Hidden-Vorschau', type: 'checkbox', checked: !!settings.hiddenPreview, click: () => applyPatch({ hiddenPreview: !settings.hiddenPreview }) },
+      { type: 'separator' },
+      { label: 'Beenden', click: () => app.quit() },
+    ])
+  );
+}
+function toggleView(mode) {
+  if (mode === 'overlay') {
+    applyPatch({ showOverlay: !settings.showOverlay });
+    toast(settings.showOverlay ? 'Overlay an' : 'Overlay aus');
+  } else {
+    settings.showWindow = !settings.showWindow;
+    saveSettings();
+    syncWindows();
+    buildTray();
+  }
+}
+
+// --------------------------------------------------------------- hotkeys
+function registerHotkeys() {
+  const actions = {
+    window: () => toggleView('window'),
+    overlay: () => toggleView('overlay'),
+    display: () => cycleDisplay('window'),
+    overlayDisplay: () => cycleDisplay('overlay'),
+    paths: () => {
+      applyPatch({ paths: settings.paths === false });
+      toast(settings.paths ? 'Pfade an' : 'Pfade aus');
+    },
+    hidden: () => {
+      applyPatch({ hiddenPreview: !settings.hiddenPreview });
+      toast(settings.hiddenPreview ? 'Hidden-Vorschau an' : 'Hidden-Vorschau aus');
+    },
+    offsetUp: () => nudgeOffset(5),
+    offsetDown: () => nudgeOffset(-5),
+    analysis: () => {
+      if (anaWin && !anaWin.isDestroyed() && anaWin.isVisible()) anaWin.hide();
+      else openAnalysis(null, true); // hotkey may be pressed in-game: never steal the focus
+    },
+  };
+  const result = {};
+  for (const k of Object.keys(actions)) {
+    const acc = settings.hotkeys && settings.hotkeys[k];
+    if (!acc || typeof acc !== 'string') continue;
+    try {
+      result[k] = globalShortcut.register(acc, actions[k]);
+    } catch (e) {
+      result[k] = false;
+    }
+  }
+  log('hotkeys', result);
+  return result;
+}
+function nudgeOffset(step) {
+  const cur = typeof settings.offsetMs === 'number' ? settings.offsetMs : 0;
+  const v = Math.max(-150, Math.min(150, cur + step));
+  applyPatch({ offsetMs: v });
+  toast('Offset ' + (v > 0 ? '+' : '') + v + ' ms');
+}
+
+// -------------------------------------------------------------- analysis
+// Replays (.osr) are found on disk; the analysis page replays them against the beatmap.
+let lib = null;
+let anaWin = null;
+let anaAuto = false; // opened automatically after a play (hidden again when the next play starts)
+
+function createAnaWin() {
+  const d = displayFor('window');
+  const wa = d.workArea;
+  const b = boundsUsable(settings.analysisBounds) ? settings.analysisBounds : { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
+  const win = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height, minWidth: 900, minHeight: 600, show: false, backgroundColor: '#0a0a10',
+    autoHideMenuBar: true, title: 'osu! Trainer – Analyse', icon: appIcon(),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+  });
+  const remember = () => {
+    if (win.isDestroyed() || win.isMinimized() || !win.isVisible()) return;
+    settings.analysisBounds = win.getBounds();
+    saveSettings();
+  };
+  win.on('resize', remember);
+  win.on('move', remember);
+  win.on('focus', () => {
+    anaAuto = false; // the user is looking at it: keep it open
+    log('focus', { mode: 'analysis', bounds: win.getBounds() });
+  });
+  win.on('closed', () => {
+    if (anaWin === win) anaWin = null;
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.loadFile(path.join(__dirname, 'analysis.html'));
+  anaWin = win;
+  return win;
+}
+
+function openAnalysis(id, inactive, seek) {
+  const target = id || (lib && lib.latest() ? lib.latest().id : null);
+  const w = anaWin && !anaWin.isDestroyed() ? anaWin : createAnaWin();
+  const send = () => {
+    if (!w.isDestroyed()) w.webContents.send('ana:open', { id: target, seek });
+  };
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
+  else send();
+  anaAuto = !!inactive;
+  if (!w.isVisible()) {
+    if (inactive) w.showInactive();
+    else w.show();
+    log('shown', { mode: 'analysis', bounds: w.getBounds(), focused: w.isFocused(), replay: target });
+  } else if (!inactive) {
+    w.focus();
+  }
+}
+
+function setAutoAnalysis(on) {
+  settings.autoAnalysis = !!on;
+  saveSettings();
+  buildTray();
+  toast(on ? 'Analyse nach jedem Play: an' : 'Analyse nach jedem Play: aus');
+}
+
+async function mapTextFor(md5) {
+  if (typeof md5 !== 'string' || !/^[0-9a-f]{32}$/.test(md5)) return null;
+  const t = lib ? lib.readMap(md5) : null;
+  if (t) return t;
+  if (tosu.last && tosu.last.checksum === md5) {
+    const b = await fetchBeatmap();
+    if (b.ok && b.md5 === md5) return b.text;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ tosu
+const tosu = { open: false, lastGood: 0, last: { connected: false }, child: null, spawns: 0, lastSpawn: 0, md5: '' };
+const nowAbs = () => performance.timeOrigin + performance.now();
+
+function tosuExePath() {
+  const cands = [path.join(__dirname, '..', 'tosu', 'tosu.exe'), path.join(__dirname, 'tosu', 'tosu.exe')];
+  return cands.find((p) => fs.existsSync(p)) || null;
+}
+function maybeStartTosu() {
+  if (ARGS['no-tosu-start'] || ARGS.demo || settings.startTosu === false) return;
+  if (tosu.child || tosu.spawns >= 3 || Date.now() - tosu.lastSpawn < 10000) return;
+  const exe = tosuExePath();
+  if (!exe) return;
+  // only start it when nothing answers on the tosu port
+  const req = http.get('http://' + settings.tosuHost + '/json/v2', { timeout: 1500 }, (res) => {
+    res.resume(); // any HTTP answer (also 500 "osu is not running") means tosu is already there
+  });
+  req.on('timeout', () => req.destroy());
+  req.on('error', (e) => {
+    if (!e || e.code !== 'ECONNREFUSED' || tosu.child) return;
+    try {
+      tosu.spawns++;
+      tosu.lastSpawn = Date.now();
+      const child = spawn(exe, [], { cwd: path.dirname(exe), windowsHide: true, stdio: 'ignore' });
+      tosu.child = child;
+      child.on('exit', () => {
+        if (tosu.child === child) tosu.child = null;
+      });
+      child.on('error', () => {
+        if (tosu.child === child) tosu.child = null;
+      });
+      log('tosu-started', { exe, pid: child.pid });
+    } catch (err) {
+      log('tosu-start-failed', { msg: String(err && err.message) });
+    }
+  });
+}
+
+function onTosuMessage(text, recv) {
+  let j;
+  try {
+    j = JSON.parse(text);
+  } catch (e) {
+    return;
+  }
+  const bmap = j && j.beatmap;
+  const live = bmap && bmap.time && bmap.time.live;
+  if (!j || j.error || typeof live !== 'number') return; // watchdog reports "osu! not running"
+  const m = (j.play && j.play.mods) || {};
+  tosu.lastGood = recv;
+  const state = String((j.state && j.state.name) || '');
+  if (state !== tosu.state) {
+    // a new play starts: an automatically opened analysis makes room for the trainer again
+    if (state === 'play' && anaAuto && anaWin && !anaWin.isDestroyed() && anaWin.isVisible()) anaWin.hide();
+    tosu.state = state;
+  }
+  const f = j.folders || {};
+  const libKey = [j.client, f.songs, f.game].join('|');
+  if (lib && libKey !== tosu.libKey) {
+    tosu.libKey = libKey;
+    lib.configure({ client: String(j.client || ''), songs: typeof f.songs === 'string' ? f.songs : '', game: typeof f.game === 'string' ? f.game : '' });
+  }
+  tosu.last = {
+    connected: true,
+    osu: true,
+    live,
+    recv,
+    checksum: String(bmap.checksum || ''),
+    title: String(bmap.title || ''),
+    artist: String(bmap.artist || ''),
+    diff: String(bmap.version || ''),
+    state: String((j.state && j.state.name) || ''),
+    client: String(j.client || ''),
+    mods: { name: String(m.name || ''), array: Array.isArray(m.array) ? m.array : [], rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1 },
+  };
+  broadcast('tosu', tosu.last);
+}
+
+function connectTosu() {
+  if (quitting) return;
+  let ws;
+  let retried = false;
+  const retry = () => {
+    if (retried) return;
+    retried = true;
+    tosu.open = false;
+    maybeStartTosu();
+    setTimeout(connectTosu, 1500);
+  };
+  try {
+    ws = new WebSocket('ws://' + settings.tosuHost + '/websocket/v2');
+  } catch (e) {
+    return retry();
+  }
+  ws.onopen = () => {
+    tosu.open = true;
+    log('tosu-connected', {});
+  };
+  ws.onmessage = (ev) => {
+    const recv = nowAbs(); // timestamp first, parsing afterwards
+    if (typeof ev.data === 'string') onTosuMessage(ev.data, recv);
+  };
+  ws.onerror = () => {};
+  ws.onclose = retry;
+}
+
+// HTTP fallback in case this Electron build has no WebSocket in the main process
+function pollTosu() {
+  if (quitting) return;
+  const req = http.get('http://' + settings.tosuHost + '/json/v2', { timeout: 1500 }, (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      tosu.open = true;
+      onTosuMessage(Buffer.concat(chunks).toString('utf8'), nowAbs());
+      setTimeout(pollTosu, 60);
+    });
+  });
+  req.on('timeout', () => req.destroy());
+  req.on('error', () => {
+    tosu.open = false;
+    maybeStartTosu();
+    setTimeout(pollTosu, 1500);
+  });
+}
+
+function watchdog() {
+  if (ARGS.demo) return;
+  if (!tosu.open) {
+    if (tosu.last.connected) log('tosu-lost', {});
+    tosu.last = { connected: false };
+    broadcast('tosu', tosu.last);
+  } else if (nowAbs() - tosu.lastGood > 2500) {
+    tosu.last = { connected: true, osu: false };
+    broadcast('tosu', tosu.last);
+  }
+}
+
+function fetchBeatmap() {
+  if (demo) return Promise.resolve({ ok: true, text: demo.text, md5: demo.md5 });
+  return new Promise((resolve) => {
+    const req = http.get('http://' + settings.tosuHost + '/files/beatmap/file', { timeout: 4000 }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 32 * 1024 * 1024) req.destroy(); // no beatmap file is that large
+        else chunks.push(c);
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve({ ok: false });
+        const buf = Buffer.concat(chunks);
+        resolve({ ok: true, text: buf.toString('utf8'), md5: crypto.createHash('md5').update(buf).digest('hex') });
+      });
+      res.on('error', () => resolve({ ok: false }));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve({ ok: false }));
+  });
+}
+
+// ------------------------------------------------- demo feed (no osu! needed)
+// --demo=<file.osu> plays a local beatmap file through the normal pipeline, for testing.
+let demo = null;
+function startDemo() {
+  const buf = fs.readFileSync(path.resolve(String(ARGS.demo)));
+  const text = buf.toString('utf8');
+  const meta = (k) => {
+    const m = new RegExp('^' + k + ':(.*)$', 'm').exec(text);
+    return m ? m[1].trim() : '';
+  };
+  const rate = parseFloat(ARGS['demo-rate']) > 0 ? parseFloat(ARGS['demo-rate']) : 1;
+  const start = isFinite(parseFloat(ARGS['demo-start'])) ? parseFloat(ARGS['demo-start']) : 0;
+  demo = { text, md5: crypto.createHash('md5').update(buf).digest('hex') };
+  const t0 = nowAbs();
+  setInterval(() => {
+    const recv = nowAbs();
+    tosu.last = {
+      connected: true, osu: true, live: Math.round(start + (recv - t0) * rate), recv, checksum: demo.md5,
+      title: meta('Title'), artist: meta('Artist'), diff: meta('Version'), state: 'play', client: 'demo',
+      mods: { name: String(ARGS['demo-mods'] || ''), array: [], rate },
+    };
+    broadcast('tosu', tosu.last);
+  }, 150);
+}
+
+// ----------------------------------------------------------- test helpers
+async function takeShots(tag) {
+  const base = path.resolve(String(ARGS.shot));
+  const all = Object.assign({}, wins, { analysis: anaWin });
+  for (const mode of Object.keys(all)) {
+    const w = all[mode];
+    if (!w || w.isDestroyed() || !w.isVisible()) continue;
+    try {
+      const img = await w.webContents.capturePage();
+      fs.writeFileSync(base + '-' + mode + '-' + tag + '.png', img.toPNG());
+      if (ARGS['shot-screen']) {
+        // what is really on that monitor (proves the view is visible there)
+        const d = screen.getDisplayMatching(w.getBounds());
+        const size = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+        const src = sources.find((s) => String(s.display_id) === String(d.id));
+        if (src) fs.writeFileSync(base + '-' + mode + '-' + tag + '-screen.png', src.thumbnail.toPNG());
+        log('screen-shot', { mode, found: !!src, sources: sources.map((s) => s.display_id) });
+      }
+      log('shot', { mode, tag, focused: w.isFocused(), visible: w.isVisible(), bounds: w.getBounds() });
+    } catch (e) {
+      log('shot-failed', { mode, msg: String(e && e.message) });
+    }
+  }
+}
+
+// ------------------------------------------------------------------- boot
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!settings.showWindow) toggleView('window');
+  });
+  app.on('window-all-closed', () => {
+    /* keep running in the tray; quitting is explicit */
+  });
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    clearTimeout(saveTimer);
+    saveSettingsNow();
+    if (tosu.child) {
+      try {
+        tosu.child.kill(); // only the tosu we started ourselves
+      } catch (e) {
+        /* already gone */
+      }
+    }
+  });
+
+  ipcMain.handle('init', (e) => {
+    const mode = wins.overlay && e.sender === wins.overlay.webContents ? 'overlay' : 'window';
+    setTimeout(() => {
+      if (!e.sender.isDestroyed()) e.sender.send('tosu', tosu.last);
+    }, 50);
+    return { mode, settings: renderSettings(), hotkeys: settings.hotkeys };
+  });
+  ipcMain.handle('beatmap', () => fetchBeatmap());
+  ipcMain.on('settings', (_e, patch) => applyPatch(patch));
+  ipcMain.on('stats', (_e, o) => {
+    if (o && typeof o === 'object') log('stats', o);
+  });
+  ipcMain.handle('ana:init', () => ({
+    autoAnalysis: settings.autoAnalysis !== false, hotkey: settings.hotkeys.analysis,
+    testTip: ARGS['ana-tip'] !== undefined ? parseInt(ARGS['ana-tip'], 10) || 0 : null, // test hook: auto-play an example
+  }));
+  ipcMain.on('ana:stats', (_e, o) => {
+    if (o && typeof o === 'object') log('ana-stats', o);
+  });
+  ipcMain.handle('ana:list', () => ({ replays: lib ? lib.list(80) : [], scanning: !!(lib && lib.scanning) }));
+  ipcMain.handle('ana:load', async (_e, id) => {
+    if (!lib || typeof id !== 'string') return { ok: false };
+    const e = lib.replays.get(id);
+    const osr = lib.readReplay(id);
+    if (!e || !osr) return { ok: false };
+    const osu = await mapTextFor(e.md5);
+    log('ana-load', { id, md5: e.md5, map: !!osu, bytes: osr.length });
+    return { ok: true, osr: new Uint8Array(osr), osu, md5: e.md5 };
+  });
+  ipcMain.handle('ana:map', (_e, md5) => mapTextFor(md5));
+  ipcMain.on('ana:settings', (_e, p) => {
+    if (p && typeof p.autoAnalysis === 'boolean') setAutoAnalysis(p.autoAnalysis);
+  });
+
+  app.whenReady().then(() => {
+    loadSettings();
+    Menu.setApplicationMenu(null);
+    lib = new Library({ log, cacheFile: path.join(app.getPath('userData'), 'library-cache.json') });
+    lib.onNew = (e) => {
+      if (anaWin && !anaWin.isDestroyed()) anaWin.webContents.send('ana:new', e);
+      if (settings.autoAnalysis !== false && !ARGS.demo) openAnalysis(e.id, true);
+    };
+    lib.configure({});
+
+    const list = displayList();
+    if (typeof ARGS.show === 'string') {
+      const v = ARGS.show.split(',');
+      settings.showWindow = v.includes('window');
+      settings.showOverlay = v.includes('overlay');
+    }
+    if (ARGS.display !== undefined && list[+ARGS.display]) {
+      settings.windowDisplayId = list[+ARGS.display].id;
+      settings.windowBounds = null;
+    }
+    if (ARGS['overlay-display'] !== undefined && list[+ARGS['overlay-display']]) settings.overlayDisplayId = list[+ARGS['overlay-display']].id;
+    if (typeof ARGS.set === 'string') {
+      for (const kv of ARGS.set.split(',')) {
+        const i = kv.indexOf(':');
+        if (i < 1) continue;
+        const k = kv.slice(0, i);
+        const v = kv.slice(i + 1);
+        if (RENDER_KEYS[k] === 'b') settings[k] = v === 'true';
+        else if (RENDER_KEYS[k] === 'n' && isFinite(parseFloat(v))) settings[k] = parseFloat(v);
+      }
+    }
+    if (!settings.showWindow && !settings.showOverlay && ARGS.show !== 'none') settings.showWindow = true;
+
+    log('start', {
+      electron: process.versions.electron, node: process.versions.node, hasWebSocket: typeof WebSocket === 'function',
+      displays: list.map((d) => ({ id: d.id, bounds: d.bounds, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })),
+      tosuExe: tosuExePath(), demo: !!ARGS.demo,
+    });
+
+    try {
+      tray = new Tray(appIcon());
+      tray.setToolTip('osu! Trainer');
+      tray.on('click', () => tray.popUpContextMenu());
+      buildTray();
+    } catch (e) {
+      log('tray-failed', { msg: String(e && e.message) });
+    }
+    const hk = registerHotkeys();
+    const failed = Object.keys(hk).filter((k) => !hk[k]);
+    syncWindows();
+    if (failed.length) setTimeout(() => toast('Tasten belegt: ' + failed.map((k) => settings.hotkeys[k]).join(', ')), 2500);
+
+    if (ARGS.demo) startDemo();
+    else if (typeof WebSocket === 'function') connectTosu();
+    else pollTosu();
+    setInterval(watchdog, 1000);
+
+    for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) {
+      screen.on(ev, () => {
+        placeOverlay();
+        buildTray();
+      });
+    }
+
+    if (ARGS.analyze) {
+      // test hook: --analyze[=<replay id>] [--ana-seek=<ms>] opens the analysis without focus
+      const seek = parseFloat(ARGS['ana-seek']);
+      const go = () => openAnalysis(typeof ARGS.analyze === 'string' ? ARGS.analyze : null, true, isFinite(seek) ? seek : undefined);
+      const wait = () => (lib.scanning ? setTimeout(wait, 300) : go());
+      setTimeout(wait, 500);
+    }
+    if (typeof ARGS.shot === 'string') {
+      const times = String(ARGS['shot-after'] || '4000').split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
+      for (const ms of times) setTimeout(() => takeShots(String(ms)), ms);
+    }
+    if (parseInt(ARGS['quit-after'], 10) > 0) setTimeout(() => app.quit(), parseInt(ARGS['quit-after'], 10));
+  });
+}
