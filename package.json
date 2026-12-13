@@ -1,8 +1,8 @@
 {
   "name": "osu-reviewer",
   "productName": "osu! Reviewer",
-  "version": "1.6.0",
-  "description": "Live osu! beatmap view (tab, second monitor or overlay) and replay analysis \u2013 overflick, timing, slider breaks, progress and a practice plan. Windows, Linux, macOS.",
+  "version": "1.7.0-beta.1",
+  "description": "Live osu! beatmap view (tab, second monitor or overlay) and replay analysis – overflick, timing, slider breaks, progress and a practice plan. Windows, Linux, macOS.",
   "main": "app/main.js",
   "private": true,
   "license": "MIT",
@@ -15,9 +15,88 @@
     "start": "electron .",
     "test": "node test/selftest.js",
     "check": "node --check app/main.js && node --check app/renderer.js && node --check app/analysis-ui.js && node --check app/library.js && node test/selftest.js",
-    "smoke": "node test/electron-smoke.js"
+    "smoke": "node test/electron-smoke.js",
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "io.github.f1shyondrugs.osureviewer",
+    "productName": "osu! Reviewer",
+    "files": [
+      "app/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "build-res/tosu",
+        "to": "tosu",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "osu-reviewer-${version}-setup-win-x64.${ext}",
+      "shortcutName": "osu! Reviewer"
+    },
+    "portable": {
+      "artifactName": "osu-reviewer-${version}-portable-win-x64.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "artifactName": "osu-reviewer-${version}-linux-x86_64.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.games",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "artifactName": "osu-reviewer-${version}-mac-${arch}.${ext}"
+    },
+    "publish": null
   }
 }

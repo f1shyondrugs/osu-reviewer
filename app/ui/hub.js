@@ -709,6 +709,14 @@
         else show('maps');
       }, 140);
     });
+    if (api && api.repoInfo) {
+      api.repoInfo().then((r) => {
+        const b = $('ghStars');
+        if (!r || r.stars === null || r.stars === undefined) b.style.display = 'none';
+        else b.querySelector('b').textContent = r.stars >= 1000 ? (r.stars / 1000).toFixed(1) + 'k' : String(r.stars);
+      });
+    }
+    $('ghBtn').onclick = () => api && api.openUrl && api.openUrl('https://github.com/f1shyondrugs/osu-reviewer');
     $('hubGear').onclick = (e) => {
       e.stopPropagation();
       $('menu').classList.toggle('hidden');

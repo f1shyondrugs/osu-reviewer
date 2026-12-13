@@ -1,0 +1,92 @@
+name: Release builds
+
+# Builds installers for Windows, Linux and macOS and publishes them as a GitHub (pre)release.
+# Trigger: push a tag like v1.7.0 or v1.7.0-beta.1 (tags with a "-" become prereleases).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - name: Bundle tosu (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools/setup-tosu.ps1
+          New-Item -ItemType Directory build-res/tosu -Force | Out-Null
+          Copy-Item tosu/tosu.exe build-res/tosu/
+          Copy-Item tools/tosu.env build-res/tosu/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Bundle tosu (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash tools/setup-tosu.sh
+          mkdir -p build-res/tosu && cp tosu/tosu tools/tosu.env build-res/tosu/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: No tosu on macOS
+        if: runner.os == 'macOS'
+        run: mkdir -p build-res/tosu && echo "tosu has no macOS build" > build-res/tosu/README.txt
+      - name: Build
+        run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la dist
+          PRE=""; case "$TAG" in *-*) PRE="--prerelease";; esac
+          cat > notes.md <<'NOTES'
+          Builds for all platforms (unsigned).
+
+          | Platform | File |
+          |---|---|
+          | Windows (installer) | `osu-reviewer-*-setup-win-x64.exe` – one click, installs for your user |
+          | Windows (portable) | `osu-reviewer-*-portable-win-x64.exe` – no install |
+          | Linux | `osu-reviewer-*-linux-x86_64.AppImage` – `chmod +x` and run |
+          | macOS Apple Silicon / Intel | `osu-reviewer-*-mac-arm64.dmg` / `-mac-x64.dmg` |
+
+          Windows and Linux builds include [tosu](https://github.com/tosuapp/tosu) for the live view. macOS: replay analysis, progress and practice work; the live view needs tosu, which has no macOS build.
+
+          Unsigned builds: Windows SmartScreen → "More info" → "Run anyway". macOS: right-click the app → Open, or run `xattr -cr "/Applications/osu! Reviewer.app"`.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "osu! Reviewer $TAG" --notes-file notes.md $PRE

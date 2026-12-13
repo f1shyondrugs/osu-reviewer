@@ -1,9 +1,11 @@
-node_modules/
-tosu/
-dist/
-*.log
-*.out
 # personal replays and beatmaps stay local (the synthetic test fixture is allowed)
 *.osr
 !test/fixtures/synth.osr
+*.log
+*.out
 maps/
+node_modules/
+tosu/
+dist/
+release/
+build-res/

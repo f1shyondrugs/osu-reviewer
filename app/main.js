@@ -21,7 +21,8 @@ for (const a of process.argv.slice(1)) {
   const m = /^--([a-z-]+)(?:=(.*))?$/.exec(a);
   if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2];
 }
-app.setName('osu-trainer');
+app.setName('osu-trainer'); // keeps the user-data folder of earlier versions
+const REPO_URL = 'https://github.com/f1shyondrugs/osu-reviewer';
 if (typeof ARGS['user-data'] === 'string') app.setPath('userData', path.resolve(ARGS['user-data']));
 // the views are almost never the focused window, so they must keep rendering in the background
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -505,9 +506,25 @@ const tosu = { open: false, lastGood: 0, last: { connected: false }, child: null
 const nowAbs = () => performance.timeOrigin + performance.now();
 
 // tosu ships for Windows and Linux (no macOS build): look next to the app, then in the user's data dir
+// packaged builds ship tosu in resources/tosu; it runs from a writable copy in the user-data folder
+// (tosu writes its config and caches next to itself; AppImages and program folders are read-only)
+function unpackBundledTosu(name) {
+  if (!app.isPackaged || !process.resourcesPath) return;
+  const src = path.join(process.resourcesPath, 'tosu');
+  if (!fs.existsSync(path.join(src, name))) return;
+  const dst = path.join(app.getPath('userData'), 'tosu');
+  try {
+    fs.mkdirSync(dst, { recursive: true });
+    if (!fs.existsSync(path.join(dst, name))) fs.copyFileSync(path.join(src, name), path.join(dst, name));
+    if (!fs.existsSync(path.join(dst, 'tosu.env')) && fs.existsSync(path.join(src, 'tosu.env'))) fs.copyFileSync(path.join(src, 'tosu.env'), path.join(dst, 'tosu.env'));
+  } catch (e) {
+    log('tosu-unpack-failed', { msg: String(e && e.message) });
+  }
+}
 function tosuExePath() {
   if (process.platform === 'darwin') return null;
   const name = process.platform === 'win32' ? 'tosu.exe' : 'tosu';
+  unpackBundledTosu(name);
   const dirs = [path.join(__dirname, '..', 'tosu'), path.join(__dirname, 'tosu'), path.join(app.getPath('userData'), 'tosu')];
   if (process.env.APPIMAGE) dirs.push(path.join(path.dirname(process.env.APPIMAGE), 'tosu'));
   for (const d of dirs) {
@@ -818,9 +835,25 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   ipcMain.handle('ana:open-url', (_e, url) => {
-    if (typeof url !== 'string' || !/^https:\/\/osu\.ppy\.sh\/[A-Za-z0-9/#?=&._-]*$/.test(url)) return false;
+    if (typeof url !== 'string') return false;
+    if (url !== REPO_URL && !/^https:\/\/osu\.ppy\.sh\/[A-Za-z0-9/#?=&._-]*$/.test(url)) return false;
     shell.openExternal(url);
     return true;
+  });
+  // star count of the GitHub repo for the header button (cached for an hour, only with online extras on)
+  let repoCache = null;
+  ipcMain.handle('ana:repo', async () => {
+    if (settings.onlineInfo === false) return { url: REPO_URL, stars: null };
+    if (repoCache && Date.now() - repoCache.at < 3600 * 1000) return repoCache.v;
+    try {
+      const res = await net.fetch('https://api.github.com/repos/f1shyondrugs/osu-reviewer', { headers: { 'User-Agent': 'osu-reviewer', Accept: 'application/vnd.github+json' } });
+      const j = res.ok ? await res.json() : null;
+      const v = { url: REPO_URL, stars: j && typeof j.stargazers_count === 'number' ? j.stargazers_count : null };
+      repoCache = { at: Date.now(), v };
+      return v;
+    } catch (e) {
+      return { url: REPO_URL, stars: null };
+    }
   });
   ipcMain.handle('ana:load', async (_e, id) => {
     if (!lib || typeof id !== 'string') return { ok: false };
