@@ -363,3 +363,40 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 #panel input[type=checkbox] { accent-color: var(--pink); }
 #panel .keys { color: var(--fg2); line-height: 1.7; }
 #panel kbd { background: var(--bg3); border-radius: 5px; padding: 1px 6px; color: var(--fg); font-family: inherit; font-size: 12px; }
+
+/* practice tab (v1.4) */
+.plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pcard { display: flex; flex-direction: column; min-height: 0; padding: 14px 16px; }
+.pcard h2 { margin: 12px 0 6px; }
+.pHead { display: flex; align-items: center; gap: 10px; }
+.pHead b { font-size: 16px; display: block; }
+.pNum { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: var(--bg3); color: var(--fg2); flex: none; }
+.pcard:first-child .pNum { background: linear-gradient(135deg, var(--pink), var(--pink2)); color: #fff; }
+.pIco { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 102, 171, .13); color: var(--pink); flex: none; }
+.pIco .ic { width: 18px; height: 18px; }
+.sev { height: 5px; width: 160px; max-width: 100%; background: var(--bg3); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+.sev i { display: block; height: 100%; background: linear-gradient(90deg, var(--meh), var(--miss)); transform-origin: left; animation: grow .9s var(--ease) both; }
+.why { color: var(--fg2); margin: 10px 0 8px; font-size: 13px; }
+.btn.small { padding: 5px 10px; font-size: 12.5px; align-self: flex-start; }
+.drills { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.8px; color: var(--fg2); }
+.drills li { display: flex; gap: 8px; align-items: flex-start; }
+.drills .ic { color: var(--good); margin-top: 2px; }
+.pmaps { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin-right: -6px; padding-right: 6px; }
+.pmap { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px; border-radius: 10px; background: var(--bg2);
+  border: 1px solid transparent; transition: border-color .2s, transform .3s var(--spring); animation: rise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms); }
+.pmap:hover { border-color: rgba(255, 102, 171, .4); transform: translateX(3px); }
+.pmap .thumb { height: 44px; border-radius: 8px; overflow: hidden; position: relative; background: var(--bg3); }
+.pmap .thumb .img { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity .5s var(--ease); }
+.pmap .thumb .img.ok { opacity: 1; }
+.pmap b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pmap span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); white-space: nowrap; overflow: hidden; }
+.pmap small { display: block; color: var(--mut); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pAct { display: flex; gap: 4px; }
+.iconBtn.sm { width: 30px; height: 30px; }
+.iconBtn.sm:hover { transform: scale(1.08); }
+.iconBtn.busy { animation: spin 1s linear infinite; }
+.have { width: 30px; height: 30px; display: grid; place-items: center; color: var(--good); }
+@media (max-width: 1350px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.why .also { display: inline-flex; gap: 6px; margin-top: 4px; color: var(--fg2); }
+.why .also .ic { color: var(--pink); margin-top: 2px; }

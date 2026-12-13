@@ -12,6 +12,7 @@ and after every play it tells you what went wrong: overflick, timing, slider bre
 |---|---|
 | **Live** | Circles, sliders, approach circles and combo numbers in sync with the music, the ideal path between objects with a ghost cursor, a timing bar and a Hidden preview. Available as a tab, as a separate window (e.g. second monitor) and as a click-through overlay that never takes focus from osu!. |
 | **Progress** | Is your timing (offset, unstable rate), aim (jump landing), accuracy, misses and slider breaks getting better? Every dot is a play, the line is the moving average; trend badges compare your last third of plays with the ones before. Fits on one screen. |
+| **Practice** | A training plan from your last 25 plays: your top 3 weaknesses with the evidence, drills, a button that opens your worst replay for it, and training maps around your level. The maps come from a public beatmap mirror and are analysed by the app itself (jump share, streams, sliders, OD/AR, length), so they really train that skill. One click downloads and imports a map into osu!. |
 | **Maps → difficulty → replays** | Beatmap cards with cover, status and star-coloured difficulty dots. Click a map, pick a difficulty and see all attempts, progress charts for that difficulty and a heatmap of where you make mistakes across all attempts (click it to jump into the replay). |
 | **Replay analysis** | Opens automatically after every play (fails too): your biggest problems with clickable examples, a replay viewer with your cursor, clicks and the ideal path, and charts for overflick, timing and jump distance. |
 | **Detection** | The current map comes automatically from [tosu](https://github.com/tosuapp/tosu). Mods such as HR, DT/NC, HT, EZ and MR are taken into account. |
@@ -26,6 +27,8 @@ and after every play it tells you what went wrong: overflick, timing, slider bre
 
 The analysis replays your play with osu!lazer's rules (hit windows, notelock, slider tracking) and checks the result against lazer's own judgements.
 On 8 real replays the misses matched exactly and 300/100/50 differed by at most 1 (spinners are not rated).
+
+![Practice](docs/practice.png)
 
 ![Map](docs/map.png)
 
@@ -56,7 +59,7 @@ Replays (`.osr`) can also be dropped into the window.
 
 - **Overlay:** set osu! to *Borderless*; Windows can cover the overlay in exclusive fullscreen.
 - **Data access:** read-only. Replays and beatmaps come from lazer's file store (`%APPDATA%\osu\files`) or osu!stable's `Data\r` and `Songs`.
-- **Online:** covers come from `assets.ppy.sh`, star ratings and map status from the public beatmap set page on `osu.ppy.sh`; both are cached locally and fetched once per map. Turn it off in the settings (then local backgrounds or generated banners are used). Your replays and play data never leave your PC.
+- **Online:** covers come from `assets.ppy.sh`, star ratings and map status from the public beatmap set page on `osu.ppy.sh`; training-map search, `.osu` files and downloads come from the [catboy.best](https://catboy.best) mirror. Everything is cached locally. Turn it off in the settings (then local backgrounds or generated banners are used). Your replays and play data never leave your PC.
 - **Ranked:** the overlay and live views are practice tools. Turn them off for ranked plays; use at your own risk.
 
 ## Development
@@ -79,6 +82,7 @@ python3 test/make-fixture.py               # regenerate the test replay
 | `app/ui/charts.js`, `app/ui/util.js`, `app/ui/hub.css` | Charts, osu! colours (stars, ranks, mods), animations, styles |
 | `app/library.js` | Finds replays and maps, detects new replays |
 | `app/online.js` | Cover cache (`reviewer://`), map info, summary store |
+| `app/practice.js`, `app/ui/practice-ui.js` | Training-map finder (mirror search + own map analysis) and the Practice tab |
 
 ## Credits
 

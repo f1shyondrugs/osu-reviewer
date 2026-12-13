@@ -42,6 +42,7 @@ for (const f of files) {
   raw[id] = { osr: new Uint8Array(b), osu };
 }
 let stored = {};
+let practiceReq = null;
 const listeners = {};
 w.trainer = {
   anaInit: async () => ({ autoAnalysis: true, onlineInfo: true }),
@@ -53,11 +54,13 @@ w.trainer = {
   getSetInfo: async (id) => ({ status: 'ranked', beatmaps: [{ id: 0, checksum: entries.find((e) => e.setId === id).md5, stars: 4.2, cs: 4, ar: 9, od: 8, hp: 5, bpm: 180, length: 120 }] }),
   setAnaSettings: noop, anaStats: (o) => (o.error ? errors.push('anaStats: ' + JSON.stringify(o)) : null),
   onAnaOpen: (cb) => (listeners.open = cb), onAnaNew: (cb) => (listeners.nw = cb),
+  practiceMaps: (req) => { const { Practice } = require(path.join(app, 'practice.js')); practiceReq = req; return new Practice({ dir: '/tmp/prtest', fetch: (u, o) => fetch(u, o) }).build(req); },
+  practiceGet: async () => ({ ok: true }), openUrl: async () => true,
   // live renderer (renderer.js)
   getInit: async () => ({ mode: 'window', settings: {}, hotkeys: { overlay: 'Ctrl+Alt+O' } }), fetchBeatmap: async () => ({ ok: false }),
   setSettings: noop, stats: noop, onSettings: noop, onToast: noop, onTosu: (cb) => (listeners.tosu = cb),
 };
-for (const f of ['parser.js', 'replay.js', 'analysis.js', 'ui/icons.js', 'ui/util.js', 'ui/charts.js', 'renderer.js', 'analysis-ui.js', 'ui/hub.js']) {
+for (const f of ['parser.js', 'replay.js', 'analysis.js', 'ui/icons.js', 'ui/util.js', 'ui/charts.js', 'renderer.js', 'analysis-ui.js', 'ui/practice-ui.js', 'ui/hub.js']) {
   try {
     w.eval(fs.readFileSync(path.join(app, f), 'utf8'));
   } catch (e) {
@@ -77,6 +80,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('progress tiles', prog.querySelectorAll('.tile').length, 'charts', prog.querySelectorAll('canvas[data-metric]').length, 'rows', prog.querySelectorAll('.rrow').length);
   console.log('trends', [...prog.querySelectorAll('.chartCard .trend')].map((t) => t.textContent).join(' | '));
   console.log('bars', [...prog.querySelectorAll('.barRow span')].map((t) => t.textContent).join(', '));
+  $('.tab[data-v="practice"]').click();
+  await sleep(25000);
+  const pv = $('#v-practice');
+  console.log('practice cards', pv.querySelectorAll('.pcard').length, 'titles', [...pv.querySelectorAll('.pHead b')].map((b) => b.textContent).join(' | '));
+  console.log('practice why', [...pv.querySelectorAll('.why')].map((b) => b.textContent).join(' | '));
+  console.log('practice req', JSON.stringify(practiceReq && practiceReq.cats));
+  console.log('practice maps', [...pv.querySelectorAll('.pmaps')].map((b) => b.dataset.cat + ':' + b.querySelectorAll('.pmap').length + ' ' + (b.querySelector('.mut') ? b.querySelector('.mut').textContent : '') + ' ' + [...b.querySelectorAll('.pmap b')].slice(0, 3).map((x) => x.textContent).join(', ')).join(' || '));
   $('.tab[data-v="maps"]').click();
   await sleep(200);
   console.log('maps cards', $('#v-maps').querySelectorAll('.mcard').length, 'view on', $('#v-maps').classList.contains('on'));

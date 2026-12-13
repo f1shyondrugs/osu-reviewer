@@ -2,7 +2,7 @@
 // Reads the running osu! through tosu (local WebSocket), forwards map + song time to the pages and
 // manages the two views: a normal window (e.g. on the 2nd monitor) and a click-through overlay.
 'use strict';
-const { app, BrowserWindow, screen, globalShortcut, ipcMain, Tray, Menu, nativeImage, desktopCapturer, protocol, net } = require('electron');
+const { app, BrowserWindow, screen, globalShortcut, ipcMain, Tray, Menu, nativeImage, desktopCapturer, protocol, net, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Library } = require('./library.js');
 const { Online, SummaryStore } = require('./online.js');
+const { Practice } = require('./practice.js');
 
 // images for the analysis pages (covers / backgrounds) come through this scheme
 protocol.registerSchemesAsPrivileged([{ scheme: 'reviewer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -456,6 +457,7 @@ function setAutoAnalysis(on) {
 
 let online = null;
 let summaries = null;
+let practice = null;
 
 // keep a local copy of the background of every map you play (offline banner for unsubmitted maps)
 function captureBackground(md5) {
@@ -765,6 +767,31 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('ana:summaries', () => (summaries ? summaries.all() : {}));
   ipcMain.on('ana:summaries:put', (_e, list) => summaries && summaries.put(list));
   ipcMain.handle('ana:setinfo', (_e, setId) => (online ? online.setInfo(setId) : null));
+  ipcMain.handle('ana:practice', async (_e, req) => {
+    if (!practice || !req || !Array.isArray(req.cats)) return { ok: false };
+    try {
+      return await practice.build({ cats: req.cats.slice(0, 6), played: Array.isArray(req.played) ? req.played : [], installed: lib ? [...lib.maps.keys()] : [] });
+    } catch (e) {
+      return { ok: false, error: String(e && e.message) };
+    }
+  });
+  ipcMain.handle('ana:practice:get', async (_e, setId) => {
+    if (!practice || settings.onlineInfo === false) return { ok: false, error: 'offline' };
+    try {
+      const f = await practice.download(setId);
+      if (!f) return { ok: false };
+      const err = await shell.openPath(f); // osu! imports .osz files opened like this
+      log('practice-import', { setId, err });
+      return { ok: !err, error: err || null };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message) };
+    }
+  });
+  ipcMain.handle('ana:open-url', (_e, url) => {
+    if (typeof url !== 'string' || !/^https:\/\/osu\.ppy\.sh\/[A-Za-z0-9/#?=&._-]*$/.test(url)) return false;
+    shell.openExternal(url);
+    return true;
+  });
   ipcMain.handle('ana:load', async (_e, id) => {
     if (!lib || typeof id !== 'string') return { ok: false };
     const e = lib.replays.get(id);
@@ -794,6 +821,7 @@ if (!app.requestSingleInstanceLock()) {
     lib.configure({});
     online = new Online({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     summaries = new SummaryStore(path.join(app.getPath('userData'), 'summaries.json'));
+    practice = new Practice({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     protocol.handle('reviewer', async (req) => {
       try {
         const u = new URL(req.url);

@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('trainer', {
   getSummaries: () => ipcRenderer.invoke('ana:summaries'),
   putSummaries: (list) => ipcRenderer.send('ana:summaries:put', list),
   getSetInfo: (setId) => ipcRenderer.invoke('ana:setinfo', setId),
+  practiceMaps: (req) => ipcRenderer.invoke('ana:practice', req),
+  practiceGet: (setId) => ipcRenderer.invoke('ana:practice:get', setId),
+  openUrl: (url) => ipcRenderer.invoke('ana:open-url', url),
   onAnaOpen: (cb) => ipcRenderer.on('ana:open', (_e, d) => cb(d)),
   onAnaNew: (cb) => ipcRenderer.on('ana:new', (_e, d) => cb(d)),
 });

@@ -26,7 +26,7 @@
     if (view !== 'replay' && view !== S.view && RV.pause) RV.pause();
     if (view === 'replay' && S.view !== 'replay') S.prev = S.view;
     S.view = view;
-    if (['live', 'progress', 'maps', 'replays'].includes(view)) S.tab = view;
+    if (['live', 'progress', 'practice', 'maps', 'replays'].includes(view)) S.tab = view;
     if (view === 'map') S.tab = 'maps';
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === 'v-' + view);
     for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.v === S.tab);
@@ -47,6 +47,7 @@
   }
   function render(view) {
     if (view === 'progress') renderProgress();
+    else if (view === 'practice') renderPractice();
     else if (view === 'maps') renderMaps();
     else if (view === 'map') renderMap();
     else if (view === 'replays') renderReplays();
@@ -56,7 +57,7 @@
     clearTimeout(rerenderT);
     rerenderT = setTimeout(() => {
       if (S.view === 'map') renderDiff();
-      else if (S.view !== 'replay' && S.view !== 'live') render(S.view);
+      else if (S.view !== 'replay' && S.view !== 'live' && S.view !== 'practice') render(S.view);
     }, 250);
   }
 
@@ -393,6 +394,17 @@
         render(S.view);
       };
     }
+  }
+
+  // ----------------------------------------------------------- practice
+  function renderPractice() {
+    window.PracticeView.render({
+      sums: S.replays.map(sumOf).filter(Boolean),
+      starsFor,
+      openReplay,
+      played: [...new Set(S.replays.map((e) => e.md5))],
+      isActive: () => S.view === 'practice',
+    });
   }
 
   // -------------------------------------------------------------- rows
@@ -736,6 +748,7 @@
     const steps = [
       () => show('live'),
       () => show('progress'),
+      () => show('practice'),
       () => show('maps'),
       () => {
         const set = buildSets(false).sort((a, b) => b.plays.length - a.plays.length)[0];
