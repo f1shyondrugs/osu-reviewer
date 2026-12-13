@@ -434,7 +434,7 @@ function createAnaWin() {
   // test hook: --ana-slow=<seconds> stretches view/banner animations so screenshots can catch them mid-way
   if (ARGS['ana-slow']) {
     const sec = parseFloat(ARGS['ana-slow']) || 6;
-    win.webContents.on('did-finish-load', () => win.webContents.insertCSS('.view.on, .view .img, .rvHero .img { transition-duration: ' + sec + 's !important; }'));
+    win.webContents.on('did-finish-load', () => win.webContents.insertCSS('.view.on, .view .img, .rvHero .img { transition-duration: ' + sec + 's !important; } .view.on, .view.on * { animation-duration: ' + sec + 's !important; }'));
   }
   win.loadFile(path.join(__dirname, 'analysis.html'));
   anaWin = win;

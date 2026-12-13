@@ -521,7 +521,7 @@
     h += '<div class="grid mapGrid stagger">' + sets.map((set, i) => {
       const info = S.sets.get(set.setId);
       const accs = set.plays.map((e) => e.acc * 100);
-      return '<div class="mcard" data-key="' + esc(set.key) + '" style="--i:' + Math.min(i, 24) + '"><div class="cover">' + U.genCover(set.md5) + U.coverImg(U.coverUrls(set, 'card@2x')) +
+      return '<div class="mcard" data-key="' + esc(set.key) + '" style="--i:' + Math.min(i, 24) + '"><div class="cover"><div class="bg">' + U.genCover(set.md5) + U.coverImg(U.coverUrls(set, 'card@2x')) + '</div>' +
         '<span class="status-chip ' + esc(info ? info.status : '') + '" data-status-set="' + set.setId + '"' + (info && info.status ? '' : ' style="display:none"') + '>' + esc(info ? info.status : '') + '</span>' +
         '<div class="over"><div class="t">' + esc(set.title || 'Unknown map') + '</div><div class="a">' + esc(set.artist) + (set.creator ? ' · mapped by ' + esc(set.creator) : '') + '</div></div></div>' +
         '<div class="mbody"><div class="diffs"><span class="dots">' + set.diffList.map(dotFor).join('') + '</span>' + set.diffList.length + (set.diffList.length === 1 ? ' difficulty · ' + esc(set.diffList[0].version) : ' difficulties') + '</div>' +

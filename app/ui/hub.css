@@ -139,12 +139,13 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 .mcard { position: relative; border-radius: var(--r); overflow: hidden; background: var(--bg1); cursor: pointer; border: 1px solid var(--line);
   transition: transform .35s var(--spring), box-shadow .35s var(--ease), border-color .25s; }
 .mcard:hover { transform: translateY(-4px); box-shadow: 0 18px 40px -18px rgba(255, 61, 148, .45); border-color: rgba(255, 102, 171, .45); }
-.cover { position: relative; height: 112px; overflow: hidden; background: var(--bg2); }
-.cover .img { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transform: scale(1.04);
+.cover { position: relative; height: 112px; overflow: hidden; background: rgb(14, 10, 13); }
+.cover .img { position: absolute; inset: 0 0 1px 0; transform-origin: 50% 100%; background-size: cover; background-position: center; opacity: 0; transform: scale(1.04);
   transition: opacity .6s var(--ease), transform .9s var(--ease); }
 .cover .img.ok { opacity: 1; transform: scale(1); }
 .mcard:hover .cover .img.ok { transform: scale(1.07); }
-.cover::after { content: ''; position: absolute; inset: 0 0 -1px 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 20%, rgba(14, 10, 13, .92)) no-repeat; }
+.cover .bg { position: absolute; inset: 0 0 2px 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 20%, transparent calc(100% - 1px));
+  mask-image: linear-gradient(180deg, #000 20%, transparent calc(100% - 1px)); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
 .cover .gen { position: absolute; inset: 0; }
 .cover .over { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 9px; }
 .cover .t { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 8px rgba(0, 0, 0, .7); }
