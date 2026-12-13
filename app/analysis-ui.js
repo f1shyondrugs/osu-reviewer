@@ -32,7 +32,7 @@
   const OPT_KEY = 'rv-opts-v1';
   const opts = Object.assign({
     music: true, vol: 0.6, clicks: false, clickVol: 0.5, hits: false, bg: true, dim: 0.78, ideal: true, trail: true, hud: true,
-    lead: 1.5, wSpeed: 0.5, rewind: true, auto: false, level: 'miss', walkZoom: true,
+    lead: 1.5, rewind: true, auto: false, level: 'miss', walkZoom: true,
   }, (() => {
     try {
       return JSON.parse(localStorage.getItem(OPT_KEY) || '{}');
@@ -59,7 +59,7 @@
   let activeTip = null;
   let errors = []; // mistakes for prev/next: { t (moment), at (object time), o, ev, kind }
   let allMistakes = [];
-  let walk = null; // mistake walkthrough: { m, phase: lead|rewind|freeze, end, from, ts0, frozenAt, prevSpeed }
+  let walk = null; // mistake walkthrough: { m, phase: lead|rewind|freeze, end, from, ts0, frozenAt }
   let countdown = null; // { b: beat length, first } when the map has a countdown
   let prevT = 0; // map time of the previous frame (sounds)
   let lastTs = 0;
@@ -215,18 +215,18 @@
   // mistake walkthrough: play the lead-in, then rewind to the exact moment and freeze with an explanation
   function startWalk(m) {
     const rate = rep.meta.rate;
-    walk = { m, phase: 'lead', end: m.t + (opts.rewind ? 320 : 0) * rate, prevSpeed: walk ? walk.prevSpeed : speed };
+    // the lead-up starts from your normal view: undo the zoom of the previous mistake
+    restoreZoom();
+    walk = { m, phase: 'lead', end: m.t + (opts.rewind ? 320 : 0) * rate };
     t = m.t - opts.lead * 1000 * rate;
     stopAt = null;
     focus = { t: m.at };
-    setSpeed(opts.wSpeed, true);
-    playing = true;
+    playing = true; // at the speed you picked
     const k = errors.indexOf(m);
     if ($('mIdx')) $('mIdx').textContent = k >= 0 ? String(k + 1) : '–';
   }
   function endWalk() {
     if (!walk) return;
-    setSpeed(walk.prevSpeed, true);
     walk = null;
     restoreZoom();
   }
@@ -1567,9 +1567,8 @@
   tc.addEventListener('dblclick', () => (tvTo = null));
 
   // ----------------------------------------------------------- controls
-  function setSpeed(s, keepWalk) {
+  function setSpeed(s) {
     speed = s;
-    if (!keepWalk && walk) walk.prevSpeed = s;
     for (const b of document.querySelectorAll('.sp')) b.classList.toggle('on', parseFloat(b.dataset.s) === s);
   }
   function jumpError(dir) {

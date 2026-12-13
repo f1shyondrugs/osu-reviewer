@@ -152,6 +152,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Digit0' }));
   await sleep(100);
   console.log('zoom', z1, '->', z2, '-> reset', $('#zLab').textContent);
+  // walkthrough keeps your speed and resets the mistake zoom when skipping on
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Digit3' }));
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyN' }));
+  await sleep(5000);
+  const zFreeze = $('#zLab').textContent;
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyN' }));
+  await sleep(50);
+  console.log('walk zoom at freeze', zFreeze, '-> after N', $('#zLab').textContent, 'speed', $('.sp.on') && $('.sp.on').dataset.s);
   console.log('ERRORS', errors.length ? errors.join('\n') : 'none');
   process.exit(0);
 })();
