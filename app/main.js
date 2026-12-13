@@ -666,14 +666,30 @@ function gradeAssets(rank, info) {
   if (info.pp) bits.push(Math.round(info.pp) + 'pp');
   return { small_image: SITE_URL + '/grades/' + k + '.png', small_text: clip(bits.join(' · '), 127) };
 }
+// checked once per beatmap set against its osu.ppy.sh page (cached by online.js; nothing is asked when
+// online extras are off). Until the check is done there is no map button.
+const mapCheck = new Map();
+function mapButton(setId, beatmapId) {
+  if (!(setId > 0)) return null;
+  const c = mapCheck.get(setId);
+  if (!c) {
+    mapCheck.set(setId, { state: 'pending' });
+    const done = (info) => {
+      mapCheck.set(setId, info && !info.error && Array.isArray(info.beatmaps) ? { state: 'ok', ids: new Set(info.beatmaps.map((b) => b.id)) } : { state: 'bad' });
+      updatePresence();
+    };
+    if (online) online.setInfo(setId).then(done, () => done(null));
+    else mapCheck.delete(setId);
+    return null;
+  }
+  if (c.state !== 'ok') return null;
+  return { label: 'Get map', url: 'https://osu.ppy.sh/beatmapsets/' + setId + (beatmapId > 0 && c.ids.has(beatmapId) ? '#osu/' + beatmapId : '') };
+}
 function presenceActivity() {
   const icon = SITE_URL + '/icon.png';
   const cover = (sid) => (sid > 0 ? 'https://assets.ppy.sh/beatmaps/' + sid + '/covers/list@2x.jpg' : icon);
-  // Discord allows 2 text buttons: “Get map” for submitted maps (local/unsubmitted maps have no page), else GitHub
-  const buttonsFor = (setId, beatmapId) => [
-    { label: 'Get osu! Reviewer', url: SITE_URL },
-    setId > 0 ? { label: 'Get map', url: 'https://osu.ppy.sh/beatmapsets/' + setId + (beatmapId > 0 ? '#osu/' + beatmapId : '') } : { label: 'GitHub', url: REPO_URL },
-  ];
+  // “Get osu! Reviewer” always; “Get map” only for a map that really exists on osu.ppy.sh
+  const buttonsFor = (setId, beatmapId) => [{ label: 'Get osu! Reviewer', url: SITE_URL }, mapButton(setId, beatmapId)].filter(Boolean);
   const buttons = buttonsFor(0, 0);
   const map = (o) => clip(o.title + (o.diff ? ' [' + o.diff + ']' : ''));
   const p = tosu.p && tosu.last && tosu.last.osu ? tosu.p : null;
