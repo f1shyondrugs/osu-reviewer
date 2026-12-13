@@ -1,0 +1,6 @@
+# test fixtures must stay byte-identical (the replay references the map by MD5)
+test/fixtures/** binary
+*.osr binary
+*.osu -text
+*.sh text eol=lf
+*.cmd text eol=crlf
