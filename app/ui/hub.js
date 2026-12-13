@@ -42,8 +42,9 @@
     const on = document.querySelector('.tab.on');
     const ind = $('tabInd');
     if (!on) return;
+    // offsetLeft and the pill's left:0 both start at the padding edge of .tabs → no extra correction
     ind.style.width = on.offsetWidth + 'px';
-    ind.style.transform = 'translateX(' + (on.offsetLeft - 4) + 'px)';
+    ind.style.transform = 'translateX(' + on.offsetLeft + 'px)';
   }
   function render(view) {
     if (view === 'progress') renderProgress();
@@ -682,6 +683,9 @@
       U.toast('Re-analysing all replays');
     };
     window.addEventListener('resize', moveInd);
+    // tab widths change once the font/icons are in place → keep the pill aligned
+    if (window.ResizeObserver) new ResizeObserver(moveInd).observe($('tabs'));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveInd);
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (S.view === 'replay') RV.onBack();
