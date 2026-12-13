@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Self-test (replay decoding, judgements, mistake detection)
+        run: npm test
+      - name: Linux display + libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgbm1 libnss3 libasound2t64
+      - name: Electron smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node test/electron-smoke.js
+      - name: Electron smoke test
+        if: runner.os != 'Linux'
+        run: node test/electron-smoke.js
+      - name: tosu setup script (Linux)
+        if: runner.os == 'Linux'
+        run: bash tools/setup-tosu.sh && test -x tosu/tosu

@@ -189,6 +189,8 @@ function createWin(mode) {
     });
     win.setIgnoreMouseEvents(true);
     win.setAlwaysOnTop(true, 'screen-saver');
+    // macOS: osu! in fullscreen lives in its own Space – stay visible there too
+    if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   } else {
     const b = boundsUsable(settings.windowBounds) ? settings.windowBounds : windowBoundsFor(d);
     win = new BrowserWindow({
@@ -501,9 +503,29 @@ async function mapTextFor(md5) {
 const tosu = { open: false, lastGood: 0, last: { connected: false }, child: null, spawns: 0, lastSpawn: 0, md5: '' };
 const nowAbs = () => performance.timeOrigin + performance.now();
 
+// tosu ships for Windows and Linux (no macOS build): look next to the app, then in the user's data dir
 function tosuExePath() {
-  const cands = [path.join(__dirname, '..', 'tosu', 'tosu.exe'), path.join(__dirname, 'tosu', 'tosu.exe')];
-  return cands.find((p) => fs.existsSync(p)) || null;
+  if (process.platform === 'darwin') return null;
+  const name = process.platform === 'win32' ? 'tosu.exe' : 'tosu';
+  const dirs = [path.join(__dirname, '..', 'tosu'), path.join(__dirname, 'tosu'), path.join(app.getPath('userData'), 'tosu')];
+  if (process.env.APPIMAGE) dirs.push(path.join(path.dirname(process.env.APPIMAGE), 'tosu'));
+  for (const d of dirs) {
+    const p = path.join(d, name);
+    if (!fs.existsSync(p)) continue;
+    if (process.platform !== 'win32') {
+      try {
+        fs.accessSync(p, fs.constants.X_OK);
+      } catch (e) {
+        try {
+          fs.chmodSync(p, 0o755);
+        } catch (err) {
+          continue;
+        }
+      }
+    }
+    return p;
+  }
+  return null;
 }
 function maybeStartTosu() {
   if (ARGS['no-tosu-start'] || ARGS.demo || settings.startTosu === false) return;
@@ -748,7 +770,7 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => {
       if (!e.sender.isDestroyed()) e.sender.send('tosu', tosu.last);
     }, 50);
-    return { mode, settings: renderSettings(), hotkeys: settings.hotkeys };
+    return { mode, settings: renderSettings(), hotkeys: settings.hotkeys, platform: process.platform, tosuMissing: !tosuExePath() };
   });
   ipcMain.handle('beatmap', () => fetchBeatmap());
   ipcMain.on('settings', (_e, patch) => applyPatch(patch));
@@ -782,7 +804,12 @@ if (!app.requestSingleInstanceLock()) {
       if (!f) return { ok: false };
       const err = await shell.openPath(f); // osu! imports .osz files opened like this
       log('practice-import', { setId, err });
-      return { ok: !err, error: err || null };
+      if (err) {
+        // no file association (common on Linux/macOS): show the file so it can be dragged into osu!
+        shell.showItemInFolder(f);
+        return { ok: false, error: 'no app for .osz – the file is shown in its folder, drag it into osu!' };
+      }
+      return { ok: true };
     } catch (e) {
       return { ok: false, error: String(e && e.message) };
     }

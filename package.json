@@ -1,8 +1,8 @@
 {
   "name": "osu-reviewer",
   "productName": "osu! Reviewer",
-  "version": "1.4.1",
-  "description": "Shows the osu! beatmap you are playing live on a second monitor or as an overlay, and analyses your replays (overflick, timing, slider breaks).",
+  "version": "1.5.0",
+  "description": "Live osu! beatmap view (tab, second monitor or overlay) and replay analysis \u2013 overflick, timing, slider breaks, progress and a practice plan. Windows, Linux, macOS.",
   "main": "app/main.js",
   "private": true,
   "license": "MIT",
@@ -14,7 +14,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node test/selftest.js",
-    "check": "node --check app/main.js && node --check app/renderer.js && node --check app/analysis-ui.js && node --check app/library.js && node test/selftest.js"
+    "check": "node --check app/main.js && node --check app/renderer.js && node --check app/analysis-ui.js && node --check app/library.js && node test/selftest.js",
+    "smoke": "node test/electron-smoke.js"
   },
   "devDependencies": {
     "electron": "45.7.0"

@@ -726,12 +726,16 @@
     bindChrome();
     show('live', { keep: true });
     if (!api) return;
+    // listen right away: the main process may send "open" while we are still loading
+    const early = [];
+    let handleOpen = (d) => early.push(d);
+    api.onAnaOpen((d) => handleOpen(d));
     S.init = await api.anaInit();
     $('optAuto').checked = !!(S.init && S.init.autoAnalysis);
     $('optOnline').checked = !(S.init && S.init.onlineInfo === false);
     if (S.init && typeof S.init.testTip === 'number') RV.testTip = S.init.testTip;
     S.sums = (await api.getSummaries()) || {};
-    api.onAnaOpen((d) => {
+    handleOpen = (d) => {
       const id = d && typeof d === 'object' ? d.id : d;
       const seek = d && typeof d === 'object' ? d.seek : undefined;
       if (id) openReplay(id, seek);
@@ -740,9 +744,10 @@
         if (d.view === 'live' && S.view === 'replay' && document.hasFocus()) return;
         show(d.view);
       }
-    });
+    };
     api.onAnaNew(() => refresh());
     await refresh();
+    for (const d of early.splice(0)) handleOpen(d);
     if (api.anaStats) setTimeout(() => api.anaStats({ hub: true, replays: S.replays.length, sums: Object.keys(S.sums).length, view: S.view }), 50);
     if (S.init && S.init.tour) tour();
   }

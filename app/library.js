@@ -29,6 +29,36 @@ function readHead(file, n) {
   }
 }
 
+// Default osu!lazer data folders per OS (https://osu.ppy.sh/wiki/en/Client/Release_stream/Lazer/File_storage).
+// A moved data folder is recorded as "FullPath = ..." in storage.ini inside the default folder.
+// OSU_REVIEWER_OSU_DIR overrides everything (custom setups, tests).
+function lazerDataDirs() {
+  const os = require('os');
+  const home = os.homedir();
+  const out = [];
+  if (process.env.OSU_REVIEWER_OSU_DIR) out.push(process.env.OSU_REVIEWER_OSU_DIR);
+  if (process.platform === 'win32') {
+    if (process.env.APPDATA) out.push(path.join(process.env.APPDATA, 'osu'));
+  } else if (process.platform === 'darwin') {
+    out.push(path.join(home, 'Library', 'Application Support', 'osu'));
+  } else {
+    out.push(path.join(process.env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'osu'));
+    out.push(path.join(home, '.var', 'app', 'sh.ppy.osu', 'data', 'osu')); // flatpak
+  }
+  const dirs = [];
+  for (const d of out) {
+    try {
+      const ini = fs.readFileSync(path.join(d, 'storage.ini'), 'utf8');
+      const m = /^\s*FullPath\s*=\s*(.+?)\s*$/m.exec(ini);
+      if (m) dirs.push(m[1]);
+    } catch (e) {
+      /* no moved storage */
+    }
+    dirs.push(d);
+  }
+  return dirs;
+}
+
 function osuMeta(text) {
   const get = (k) => {
     const m = new RegExp('^' + k + ':(.*)$', 'm').exec(text);
@@ -85,9 +115,8 @@ class Library {
     const add = (dir, kind) => {
       if (dir && fs.existsSync(dir) && !roots.some((r) => r.dir === dir)) roots.push({ dir, kind });
     };
-    const appdata = process.env.APPDATA || '';
     if (info && info.client === 'lazer' && info.songs) add(info.songs, 'lazer');
-    if (appdata) add(path.join(appdata, 'osu', 'files'), 'lazer');
+    for (const d of lazerDataDirs()) add(path.join(d, 'files'), 'lazer');
     if (info && info.client === 'stable' && info.game) {
       add(path.join(info.game, 'Data', 'r'), 'stable-replays');
       add(info.songs || path.join(info.game, 'Songs'), 'stable-songs');
@@ -272,4 +301,4 @@ class Library {
   }
 }
 
-module.exports = { Library };
+module.exports = { Library, lazerDataDirs };

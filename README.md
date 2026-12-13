@@ -1,6 +1,6 @@
 # osu-reviewer
 
-**osu! Reviewer – live beatmap view and replay analysis for osu!lazer and osu!stable.**
+**osu! Reviewer – live beatmap view and replay analysis for osu!lazer and osu!stable, on Windows, Linux and macOS.**
 It shows the map you are playing live (in the app, in a separate window on a second monitor, or as a click-through overlay)
 and after every play it tells you what went wrong: overflick, timing, slider breaks and missed notes – and whether you are getting better.
 
@@ -34,13 +34,30 @@ On 8 real replays the misses matched exactly and 300/100/50 differed by at most 
 
 ![Replay analysis](docs/analyse.png)
 
-## Installation (Windows)
+## Installation
 
-1. Install [Node.js](https://nodejs.org) and run `npm install` in the repository folder (downloads Electron).
-2. Get tosu: `powershell -ExecutionPolicy Bypass -File tools\setup-tosu.ps1` (downloads the latest Windows build to `tosu\` and checks its SHA-256).
-3. Double-click `start.cmd` (or `npm start`). `osu! Reviewer.cmd` opens straight into the overview.
+[![CI](https://github.com/f1shyondrugs/osu-reviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/f1shyondrugs/osu-reviewer/actions/workflows/ci.yml) – every push is tested on Windows, Linux and macOS (self-test + the real app starting and analysing a replay).
+
+You need [Node.js](https://nodejs.org) and, for the live view, [tosu](https://github.com/tosuapp/tosu).
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| 1. Electron | `npm install` | `npm install` | `npm install` |
+| 2. tosu (live view) | `powershell -ExecutionPolicy Bypass -File tools\setup-tosu.ps1` | `bash tools/setup-tosu.sh` | – (tosu has no macOS build) |
+| 3. Start | `start.cmd` (overview: `osu! Reviewer.cmd`) | `./start.sh` (overview: `./start.sh --open-hub`) | `./start.sh` |
 
 The app starts tosu itself when it is not running and stops it again on exit. Closing the reviewer window quits the app; the tray icon has the rest.
+
+| Feature | Windows | Linux | macOS |
+|---|---|---|---|
+| Replay analysis, progress, practice, maps, replays | ✓ | ✓ | ✓ |
+| Live tab / separate live window | ✓ | ✓ (tosu) | – |
+| Click-through overlay | ✓ | ✓ on X11, limited on Wayland | – (needs live data) |
+| Global hotkeys | ✓ | ✓ on X11, depends on the compositor on Wayland | ✓ (Ctrl+Option) |
+
+osu!lazer data is found automatically: `%APPDATA%\osu` (Windows), `~/.local/share/osu` or the Flatpak folder (Linux), `~/Library/Application Support/osu` (macOS), including a data folder moved in the game settings. A custom location can be set with the environment variable `OSU_REVIEWER_OSU_DIR`.
+
+**Linux notes:** tosu reads osu!'s memory – if it cannot attach, start it once with `sudo` or allow ptrace (`sysctl kernel.yama.ptrace_scope=0`). If `.osz` files are not associated with osu!, the practice download shows the file in its folder so you can drag it into the game.
 
 ## Hotkeys
 
@@ -66,6 +83,7 @@ Replays (`.osr`) can also be dropped into the window.
 
 ```bash
 npm test                                   # self-test with a synthetic replay (LZMA, judgements, mistake detection)
+node test/electron-smoke.js                # starts the real app against a fake lazer folder and checks the log
 node test/analyze-cli.js <folder>          # analyse a folder with .osr + <beatmap-md5>.osu
 python3 test/make-fixture.py               # regenerate the test replay
 ```

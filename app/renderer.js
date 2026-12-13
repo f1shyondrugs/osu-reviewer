@@ -733,8 +733,12 @@
     return (neg ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
+  let platform = '';
+  let tosuMissing = false;
   function statusText() {
     if (!api && !demo) return 'No data source';
+    if (!connected && platform === 'darwin') return 'Live view needs tosu, which only exists for Windows and Linux – replay analysis works without it';
+    if (!connected && tosuMissing) return 'Waiting for tosu … (not found – run tools/setup-tosu)';
     if (!connected) return 'Waiting for tosu …';
     if (osuDown) return 'Waiting for osu! (start the game)';
     if (loading) return 'Loading beatmap …';
@@ -1133,6 +1137,8 @@
       document.body.classList.remove('window', 'overlay');
       document.body.classList.add(mode);
       hotkeys = init.hotkeys || {};
+      platform = init.platform || '';
+      tosuMissing = !!init.tosuMissing;
       buildPanel();
       applySettings(init.settings);
       resize();
