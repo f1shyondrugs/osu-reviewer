@@ -488,7 +488,7 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 .pSec .pCount { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .pcard.u .drills { min-height: 66px; }
 .pcard.u .pmaps { margin-top: 0; }
-.pmap { grid-template-columns: 64px minmax(0, 1fr) 118px auto; }
+.pmap { grid-template-columns: 64px minmax(0, 1fr) 132px auto; }
 .pmap .thumb { height: 40px; }
 .pmMain { min-width: 0; }
 .pmMain span { display: flex; align-items: center; gap: 6px; }

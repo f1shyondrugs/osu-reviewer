@@ -23,7 +23,8 @@ const OSU_HOSTS = [(id) => 'https://osu.direct/api/osu/' + id, (id) => 'https://
 // osu.direct allows 120 requests/min (burst 25/5 s); stay far below: one request per second and host
 const GAP = { 'osu.direct': 1000, 'osu.ppy.sh': 1000 };
 let banned = false;
-const [srcFile, cache, outFile = path.join(__dirname, '..', 'app', 'data', 'practice-maps.json')] = process.argv.slice(2);
+const CACHED_ONLY = process.argv.includes('--cached-only'); // analyse only sets whose info is already cached
+const [srcFile, cache, outFile = path.join(__dirname, '..', 'app', 'data', 'practice-maps.json')] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!srcFile || !cache) {
   console.error('usage: build-practice-db.js <sources.json> <cacheDir> [out.json]');
   process.exit(2);
@@ -77,8 +78,8 @@ async function cached(file, fn) {
     return t === 'null' ? null : JSON.parse(t);
   }
   const v = await fn();
-  fs.writeFileSync(file, JSON.stringify(v === undefined ? null : v));
-  return v;
+  if (v !== undefined) fs.writeFileSync(file, JSON.stringify(v)); // undefined = unsure (e.g. a flaky 404): ask again next run
+  return v === undefined ? null : v;
 }
 async function pool(items, n, fn) {
   let next = 0;
@@ -122,8 +123,9 @@ async function main() {
   const info = {};
   await pool(sets, 3, async (s) => {
     info[s] = await cached(path.join(cache, 's', s + '.json'), async () => {
+      if (CACHED_ONLY) return undefined;
       const j = await get(META + '/s/' + s, 'json');
-      if (!j || !Array.isArray(j.beatmaps)) return null;
+      if (!j || !Array.isArray(j.beatmaps)) return undefined;
       return {
         id: j.id, title: j.title, artist: j.artist, creator: j.creator, status: j.status, plays: j.play_count || 0, favs: j.favourite_count || 0,
         beatmaps: j.beatmaps.filter((b) => b.mode === 'osu').map((b) => ({ id: b.id, v: b.version, st: b.difficulty_rating, len: b.total_length, md5: b.checksum, plays: b.playcount || 0 })),
@@ -143,13 +145,31 @@ async function main() {
     const pick = rest.length <= 4 ? rest : [0, 1, 2, 3].map((k) => rest[Math.round((k * (rest.length - 1)) / 3)]);
     for (const b of named.concat(pick)) diffs.push({ s, b });
   }
+  // the most common player range first, so partial results are already useful
+  const prio = (st) => (st >= 2.5 && st <= 5 ? 0 : st < 2.5 ? 1 : 2);
+  diffs.sort((x, y) => prio(x.b.st) - prio(y.b.st));
   console.error('analyse ' + diffs.length + ' difficulties');
   const out = [];
+  const write = () => {
+    const maps = out.slice().sort((x, y) => x.st - y.st);
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    const meta = {
+      v: 1, built: new Date().toISOString().slice(0, 10), count: maps.length,
+      sources: ['osucatalog (osu.maselabs.com/maps)', 'community spreadsheets from r/osugame and the osu! forum', 'r/osugame map recommendations'],
+    };
+    fs.writeFileSync(outFile, JSON.stringify({ meta, maps }));
+  };
+  let since = 0;
   await pool(diffs, 4, async ({ s, b }, _k, w) => {
+    if (++since >= 400) {
+      since = 0;
+      write();
+    }
     const file = path.join(cache, 'osu', b.id + '.osu');
     let buf = fs.existsSync(file) ? fs.readFileSync(file) : null;
     if (!buf) {
       buf = await get(OSU_HOSTS[w % OSU_HOSTS.length](b.id), 'buf');
+      if (!buf && w % OSU_HOSTS.length === 0) buf = await get(OSU_HOSTS[1](b.id), 'buf');
       if (!buf || !buf.subarray(0, 64).toString('latin1').includes('osu file format')) return;
       fs.writeFileSync(file, buf);
     }
@@ -172,13 +192,7 @@ async function main() {
     });
   });
   if (banned) throw new Error('stopped: a host refused requests');
-  out.sort((x, y) => x.st - y.st);
-  fs.mkdirSync(path.dirname(outFile), { recursive: true });
-  const meta = {
-    v: 1, built: new Date().toISOString().slice(0, 10), count: out.length,
-    sources: ['osucatalog (osu.maselabs.com/maps)', 'community spreadsheets from r/osugame and the osu! forum', 'r/osugame map recommendations'],
-  };
-  fs.writeFileSync(outFile, JSON.stringify({ meta, maps: out }));
+  write();
   console.error('wrote ' + out.length + ' difficulties from ' + new Set(out.map((x) => x.s)).size + ' sets → ' + outFile);
 }
 main().catch((e) => {

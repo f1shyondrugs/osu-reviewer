@@ -19,11 +19,12 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // ok() is a hard requirement, fit() ranks inside the category (0..1)
 const FIT = {
   jumps: { ok: (f) => f.j >= 0.22, fit: (f) => 0.65 * clamp01(f.j / 0.55) + 0.35 * clamp01((f.jd - 2.5) / 3.5), key: (f) => 'jumps ' + Math.round(f.j * 100) + '%' },
-  streams: { ok: (f) => f.sr + 0.6 * f.bu >= 0.12 && f.mr >= 5, fit: (f) => 0.7 * clamp01((f.sr + 0.6 * f.bu) / 0.4) + 0.3 * clamp01((f.mr - 4) / 16), key: (f) => 'streams ' + Math.round(f.sr * 100) + '% · longest ' + f.mr },
+  streams: { ok: (f) => f.sr + 0.6 * f.bu >= 0.12 && f.mr >= 5, fit: (f) => 0.7 * clamp01((f.sr + 0.6 * f.bu) / 0.4) + 0.3 * clamp01((f.mr - 4) / 16), key: (f) => 'streams ' + Math.round(f.sr * 100) + '%' },
   stamina: { ok: (f) => f.sr >= 0.15 && f.ln >= 120, fit: (f) => 0.6 * clamp01(f.sr / 0.45) + 0.4 * clamp01((f.ln - 100) / 200), key: (f) => 'streams ' + Math.round(f.sr * 100) + '% · ' + Math.floor(f.ln / 60) + ':' + String(f.ln % 60).padStart(2, '0') },
-  accuracy: { ok: (f) => f.od >= 7 && f.j <= 0.45 && f.sr <= 0.3 && f.sl <= 0.55, fit: (f) => 0.55 * clamp01((f.od - 6.5) / 3) + 0.25 * (1 - f.sl) + 0.2 * clamp01(f.dn / 4), key: (f) => 'OD ' + f.od + ' · circles ' + Math.round((1 - f.sl) * 100) + '%' },
+  // high OD for its star level, mostly circles, few jumps/streams: clean timing practice
+  accuracy: { ok: (f, st) => f.od >= Math.min(8, 3.5 + (st || 4)) && f.j <= 0.45 && f.sr <= 0.3 && f.sl <= 0.6, fit: (f, st) => 0.55 * clamp01((f.od - (2.5 + (st || 4))) / 3) + 0.25 * (1 - f.sl) + 0.2 * clamp01(f.dn / 4), key: (f) => 'OD ' + f.od + ' · circles ' + Math.round((1 - f.sl) * 100) + '%' },
   reading: { ok: (f) => f.ar <= 8.5 && f.dn >= 2, fit: (f) => 0.6 * clamp01((9.3 - f.ar) / 2.5) + 0.4 * clamp01((f.dn - 1.5) / 3), key: (f) => 'AR ' + f.ar + ' · ' + f.dn.toFixed(1) + ' notes/s' },
-  sliders: { ok: (f) => f.sl >= 0.45, fit: (f) => 0.5 * clamp01((f.sl - 0.35) / 0.4) + 0.5 * clamp01(f.sc / 0.6), key: (f) => 'sliders ' + Math.round(f.sl * 100) + '% · tricky ' + Math.round(f.sc * 100) + '%' },
+  sliders: { ok: (f) => f.sl >= 0.45, fit: (f) => 0.5 * clamp01((f.sl - 0.35) / 0.4) + 0.5 * clamp01(f.sc / 0.6), key: (f) => 'sliders ' + Math.round(f.sl * 100) + '% · ' + Math.round(f.sc * 100) + '% tricky' },
 };
 const SRC_NAME = {
   osucatalog: 'osucatalog style list', reddit: 'r/osugame recommendation', 'sheet-jumps': 'community jump sheet', 'sheet-singletap': 'community single-tap sheet',
@@ -172,8 +173,8 @@ class Practice {
     const half = Math.max(0.2, (c.hi - c.lo) / 2);
     const cands = [];
     for (const m of this.db.maps || []) {
-      if (m.st < c.lo || m.st > c.hi || played.has(m.md5) || !def.ok(m.f)) continue;
-      const fit = def.fit(m.f);
+      if (m.st < c.lo || m.st > c.hi || played.has(m.md5) || !def.ok(m.f, m.st)) continue;
+      const fit = def.fit(m.f, m.st);
       const named = m.cat.includes(c.id) ? 0.12 : 0;
       const pop = 0.08 * clamp01(Math.log10(1 + m.pl) / 7);
       const near = 0.1 * (1 - Math.min(1, Math.abs(m.st - mid) / half));
