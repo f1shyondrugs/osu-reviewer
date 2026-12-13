@@ -735,9 +735,11 @@
 
   let platform = '';
   let tosuMissing = false;
+  let flatpak = false;
   function statusText() {
     if (!api && !demo) return 'No data source';
     if (!connected && platform === 'darwin') return 'Live view needs tosu, which only exists for Windows and Linux – replay analysis works without it';
+    if (!connected && tosuMissing && flatpak) return 'Waiting for tosu … (Flatpak: start tosu on your system – see the website)';
     if (!connected && tosuMissing) return 'Waiting for tosu … (not found – run tools/setup-tosu)';
     if (!connected) return 'Waiting for tosu …';
     if (osuDown) return 'Waiting for osu! (start the game)';
@@ -1139,6 +1141,7 @@
       hotkeys = init.hotkeys || {};
       platform = init.platform || '';
       tosuMissing = !!init.tosuMissing;
+      flatpak = !!init.flatpak;
       buildPanel();
       applySettings(init.settings);
       resize();

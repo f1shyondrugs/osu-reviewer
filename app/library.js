@@ -43,6 +43,8 @@ function lazerDataDirs() {
     out.push(path.join(home, 'Library', 'Application Support', 'osu'));
   } else {
     out.push(path.join(process.env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'osu'));
+    // inside a Flatpak XDG_DATA_HOME points into the sandbox: also look at the real ~/.local/share
+    if (process.env.XDG_DATA_HOME) out.push(path.join(home, '.local', 'share', 'osu'));
     out.push(path.join(home, '.var', 'app', 'sh.ppy.osu', 'data', 'osu')); // flatpak
   }
   const dirs = [];

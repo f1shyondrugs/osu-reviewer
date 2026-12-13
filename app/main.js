@@ -525,8 +525,10 @@ function unpackBundledTosu(name) {
     log('tosu-unpack-failed', { msg: String(e && e.message) });
   }
 }
+const IN_FLATPAK = !!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info');
 function tosuExePath() {
-  if (process.platform === 'darwin') return null;
+  // macOS: no tosu build. Flatpak: the sandbox cannot see the osu! process – use a tosu running on the system.
+  if (process.platform === 'darwin' || IN_FLATPAK) return null;
   const name = process.platform === 'win32' ? 'tosu.exe' : 'tosu';
   unpackBundledTosu(name);
   const dirs = [path.join(__dirname, '..', 'tosu'), path.join(__dirname, 'tosu'), path.join(app.getPath('userData'), 'tosu')];
@@ -855,7 +857,7 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => {
       if (!e.sender.isDestroyed()) e.sender.send('tosu', tosu.last);
     }, 50);
-    return { mode, settings: renderSettings(), hotkeys: settings.hotkeys, platform: process.platform, tosuMissing: !tosuExePath() };
+    return { mode, settings: renderSettings(), hotkeys: settings.hotkeys, platform: process.platform, tosuMissing: !tosuExePath(), flatpak: IN_FLATPAK };
   });
   ipcMain.handle('beatmap', () => fetchBeatmap());
   ipcMain.on('settings', (_e, patch) => applyPatch(patch));

@@ -1,7 +1,7 @@
 {
   "name": "osu-reviewer",
   "productName": "osu! Reviewer",
-  "version": "1.7.0-beta.3",
+  "version": "1.7.0-beta.4",
   "description": "Live osu! beatmap view (tab, second monitor or overlay) and replay analysis – overflick, timing, slider breaks, progress and a practice plan. Windows, Linux, macOS.",
   "main": "app/main.js",
   "private": true,
@@ -76,6 +76,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "flatpak",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "category": "Game",
@@ -97,6 +103,27 @@
       "identity": "-",
       "artifactName": "osu-reviewer-${version}-mac-${arch}.${ext}"
     },
-    "publish": null
+    "publish": null,
+    "flatpak": {
+      "runtimeVersion": "24.08",
+      "baseVersion": "24.08",
+      "artifactName": "osu-reviewer-${version}-linux-x86_64.${ext}",
+      "finishArgs": [
+        "--share=ipc",
+        "--share=network",
+        "--socket=x11",
+        "--socket=wayland",
+        "--device=dri",
+        "--socket=pulseaudio",
+        "--filesystem=home:ro",
+        "--filesystem=~/.var/app/sh.ppy.osu/data/osu:ro",
+        "--filesystem=xdg-run/discord-ipc-0",
+        "--filesystem=xdg-run/discord-ipc-1",
+        "--filesystem=xdg-run/discord-ipc-2",
+        "--filesystem=xdg-run/app/com.discordapp.Discord:create",
+        "--talk-name=org.freedesktop.Notifications",
+        "--talk-name=org.kde.StatusNotifierWatcher"
+      ]
+    }
   }
 }

@@ -35,6 +35,12 @@ jobs:
           Copy-Item tools/tosu.env build-res/tosu/
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Flatpak tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08 org.electronjs.Electron2.BaseApp//24.08
       - name: Bundle tosu (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -55,6 +61,7 @@ jobs:
           path: |
             release/*.exe
             release/*.AppImage
+            release/*.flatpak
             release/*.dmg
           if-no-files-found: error
 
@@ -81,7 +88,8 @@ jobs:
           |---|---|
           | Windows (installer) | `osu-reviewer-*-setup-win-x64.exe` – one click, installs for your user |
           | Windows (portable) | `osu-reviewer-*-portable-win-x64.exe` – no install |
-          | Linux | `osu-reviewer-*-linux-x86_64.AppImage` – `chmod +x` and run |
+          | Linux | `osu-reviewer-*-linux-x86_64.AppImage` – `chmod +x` and run (tosu included) |
+          | Linux (Flatpak) | `osu-reviewer-*-linux-x86_64.flatpak` – `flatpak install --user <file>`; live view needs tosu running on your system |
           | macOS Apple Silicon / Intel | `osu-reviewer-*-mac-arm64.dmg` / `-mac-x64.dmg` |
 
           Windows and Linux builds include [tosu](https://github.com/tosuapp/tosu) for the live view. macOS: replay analysis, progress and practice work; the live view needs tosu, which has no macOS build.
