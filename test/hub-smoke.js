@@ -20,6 +20,10 @@ const ctx = new Proxy({}, {
 w.HTMLCanvasElement.prototype.getContext = () => ctx;
 w.matchMedia = () => ({ matches: true, addListener: noop });
 w.TextDecoder = require('util').TextDecoder; // Electron has it; jsdom does not
+w.HTMLMediaElement.prototype.play = () => Promise.resolve();
+w.HTMLMediaElement.prototype.pause = noop;
+w.HTMLMediaElement.prototype.load = noop;
+w.AudioContext = class { constructor() { this.sampleRate = 44100; this.state = 'running'; this.destination = {}; } createBuffer(c, n) { const d = new Float32Array(n); return { getChannelData: () => d }; } createBufferSource() { return { connect: (x) => x, start: noop }; } createGain() { return { gain: {}, connect: (x) => x }; } resume() {} };
 Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { get: () => 800 });
 Object.defineProperty(w.HTMLElement.prototype, 'clientHeight', { get: () => 400 });
 
@@ -81,7 +85,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('trends', [...prog.querySelectorAll('.chartCard .trend')].map((t) => t.textContent).join(' | '));
   console.log('bars', [...prog.querySelectorAll('.barRow span')].map((t) => t.textContent).join(', '));
   $('.tab[data-v="practice"]').click();
-  await sleep(25000);
+  await sleep(6000);
   const pv = $('#v-practice');
   console.log('practice cards', pv.querySelectorAll('.pcard').length, 'titles', [...pv.querySelectorAll('.pHead b')].map((b) => b.textContent).join(' | '));
   console.log('practice why', [...pv.querySelectorAll('.why')].map((b) => b.textContent).join(' | '));
@@ -115,6 +119,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   listeners.open({ id: entries[0].id, seek: 30000 });
   await sleep(600);
   console.log('ana:open ->', [...w.document.querySelectorAll('.view.on')].map((v) => v.id).join(','));
+  // viewer: mistake walkthrough, settings, timeline zoom
+  console.log('mistakes', $('#mCnt').textContent);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyN' }));
+  await sleep(4000);
+  console.log('after N: mistake', $('#mIdx').textContent, 'of', $('#mCnt').textContent);
+  $('#bOpts').click();
+  await sleep(100);
+  console.log('opts open', !$('#rvOpts').classList.contains('hidden'), 'fields', $('#rvOpts').querySelectorAll('[data-o]').length);
+  const lvl = $('#rvOpts select[data-o="level"]');
+  lvl.value = 'all';
+  lvl.dispatchEvent(new w.Event('change'));
+  console.log('level all -> mistakes', $('#mCnt').textContent);
+  const ck = $('#rvOpts input[data-o="clicks"]');
+  ck.checked = true;
+  ck.dispatchEvent(new w.Event('change'));
+  $('#timeline').dispatchEvent(new w.WheelEvent('wheel', { deltaY: -400, clientX: 300, bubbles: true, cancelable: true }));
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Space' }));
+  await sleep(1500);
+  console.log('played with zoom + clicks, time', $('#time').textContent);
   console.log('ERRORS', errors.length ? errors.join('\n') : 'none');
   process.exit(0);
 })();

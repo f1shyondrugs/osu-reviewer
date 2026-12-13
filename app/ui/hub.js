@@ -11,7 +11,7 @@
   const api = window.trainer || null;
   const $ = (id) => document.getElementById(id);
   const esc = U.esc;
-  const SUMMARY_V = 1;
+  const SUMMARY_V = 2; // v2: accuracy as lazer shows it (incl. slider ticks and ends)
 
   const S = {
     replays: [], byId: new Map(), sums: {}, sets: new Map(), setReq: new Set(),
@@ -266,23 +266,53 @@
   function mean(a) {
     return a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   }
+  // compares your last third of plays with the plays before (up to twice as many)
   function trend(vals, m) {
-    if (vals.length < 6) return { cls: '', icon: 'minus', txt: 'not enough data' };
-    const k = Math.max(3, Math.floor(vals.length / 3));
+    const n = vals.length;
+    if (n < 6) return { cls: '', icon: 'minus', txt: 'not enough data', few: true, n };
+    const k = Math.max(3, Math.floor(n / 3));
     const recent = vals.slice(-k);
-    const before = vals.slice(Math.max(0, vals.length - 3 * k), vals.length - k);
+    const before = vals.slice(Math.max(0, n - 3 * k), n - k);
     const f = m.better === 'zero' ? Math.abs : (v) => v;
     const mr = mean(recent.map(f));
     const mb = mean(before.map(f));
     const d = mr - mb;
     const rel = Math.abs(d) / Math.max(Math.abs(mb), 1e-9);
-    if (Math.abs(d) < m.minAbs || (rel < 0.06 && Math.abs(mb) > 1e-6)) return { cls: '', icon: 'arrow-right', txt: 'stable' };
+    const base = { n, k, kb: before.length, from: n - k - before.length + 1, to: n - k, rawNow: mean(recent), rawBefore: mean(before), d, rel, mr, mb,
+      best: m.better === 'up' ? Math.max(...vals) : m.better === 'down' ? Math.min(...vals) : vals.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) };
+    if (Math.abs(d) < m.minAbs || (rel < 0.06 && Math.abs(mb) > 1e-6)) return Object.assign(base, { cls: '', icon: 'arrow-right', txt: 'stable', stable: true });
     const good = m.better === 'up' ? d > 0 : d < 0;
     const amt = Math.abs(d).toFixed(m.dec || 0) + (m.unit || '');
     const how = m.better === 'zero' ? (d < 0 ? amt + ' closer' : amt + ' further off') : U.signed(d, m.dec || 0) + (m.unit || '');
-    return { cls: good ? 'better' : 'worse', icon: good ? 'trending-up' : 'trending-down', txt: (good ? 'better' : 'worse') + ' · ' + how };
+    return Object.assign(base, { cls: good ? 'better' : 'worse', icon: good ? 'trending-up' : 'trending-down', txt: (good ? 'better' : 'worse') + ' · ' + how, good, amt });
   }
-  const trendChip = (t) => '<span class="trend ' + t.cls + '">' + U.icon(t.icon) + esc(t.txt) + '</span>';
+  // details shown when hovering a trend badge
+  function trendTip(m, t) {
+    const rule = m.better === 'up' ? 'higher is better' : m.better === 'down' ? 'lower is better' : 'closer to 0 is better';
+    if (t.few) {
+      return '<div class="tt-rich"><div class="tt-head"><span class="tt-ic">' + U.icon('minus') + '</span><div><b>' + esc(m.title) + '</b><small>Not enough plays for a trend yet</small></div></div>' +
+        '<div class="tt-note">A trend needs at least 6 plays – you have ' + t.n + ' in this range.</div></div>';
+    }
+    const verdict = t.stable ? 'About the same as before' : t.good ? 'You are getting better' : 'This got worse recently';
+    const pct = Math.round(t.rel * 100);
+    const change = t.stable
+      ? 'No real change (' + (Math.abs(t.d) < 1e-9 ? '0' : U.signed(t.d, m.dec || 0)) + (m.unit || '') + ')'
+      : (t.good ? 'Improved' : 'Worse') + ' by ' + t.amt + (isFinite(pct) && Math.abs(t.mb) > 1e-6 ? ' (' + pct + ' %)' : '');
+    return '<div class="tt-rich"><div class="tt-head"><span class="tt-ic ' + t.cls + '">' + U.icon(t.icon) + '</span><div><b>' + esc(m.title) + '</b><small>' + verdict + '</small></div></div>' +
+      '<div class="tt-cmp"><div><small>Before</small><b>' + esc(m.fmt(t.rawBefore)) + '</b><span>plays ' + t.from + '–' + t.to + '</span></div>' + U.icon('arrow-right') +
+      '<div><small>Now</small><b>' + esc(m.fmt(t.rawNow)) + '</b><span>last ' + t.k + ' plays</span></div></div>' +
+      '<div class="tt-delta ' + t.cls + '">' + U.icon(t.icon) + esc(change) + '</div>' +
+      '<div class="tt-note">' + esc(rule) + ' · best single play ' + esc(m.fmt(t.best)) + (m.better === 'zero' ? ' · compared by distance from 0' : '') + '</div></div>';
+  }
+  const trendChip = (t, id) => '<span class="trend ' + t.cls + '"' + (id ? ' data-trend="' + id + '"' : '') + '>' + U.icon(t.icon) + esc(t.txt) + '</span>';
+  const trendBadge = (t, id) => '<span class="trend ic-only ' + t.cls + '" data-trend="' + id + '">' + U.icon(t.icon) + '</span>';
+  function bindTrendTips(root, sums) {
+    for (const el of root.querySelectorAll('[data-trend]')) {
+      const m = metric(el.dataset.trend);
+      const t = trend(series(sums, m).map((p) => p.y), m);
+      C.bindTip(el, () => trendTip(m, t));
+    }
+  }
 
   const METRICS = [
     { id: 'timing', title: 'Timing offset', icon: 'timer', hint: 'avg per play · 0 = perfect, + late, − early', get: (s) => s.timing && s.timing.mean,
@@ -311,21 +341,38 @@
       y: p.y, date: p.s.date, id: p.s.id, label: p.s.title + ' [' + p.s.version + ']',
     }));
   }
-  const tipFor = (p) => {
+  // banner layers: online cover → local background → generated pattern (a failed layer is simply transparent)
+  function bannerStyle(e) {
+    const layers = ['linear-gradient(180deg, rgba(12,8,11,.05) 0%, rgba(12,8,11,.35) 45%, rgba(12,8,11,.92) 100%)'];
+    if (e.setId > 0) layers.push('url("reviewer://cover/' + e.setId + '/card@2x")');
+    if (e.md5) layers.push('url("reviewer://bg/' + e.md5 + '")');
+    layers.push('url("data:image/svg+xml;utf8,' + encodeURIComponent(U.genCover(e.md5 || e.title || '')) + '")');
+    return 'background-image:' + layers.join(',');
+  }
+  // tooltip of a chart point: map banner + the value + the play's key numbers
+  const tipFor = (p, val, m) => {
     const s = S.sums[p.id];
-    return '<b>' + esc(p.label) + '</b>' + (s ? U.grade(s.rank) + ' ' + U.pct(s.acc) + ' · ' : '') + esc(U.date(p.date));
+    const e = S.byId.get(p.id) || s || {};
+    if (!s) return '<b>' + esc(p.label) + '</b><div class="mut">' + esc(val) + '</div>';
+    const meta = [U.pct(s.acc), s.counts.miss + ' miss', s.combo + 'x'].concat(s.failed ? ['FAIL'] : []);
+    return '<div class="tt-banner" style=\'' + bannerStyle({ setId: s.setId, md5: s.md5, title: s.title }) + '\'>' + U.grade(s.rank) +
+      '<div class="tt-bt"><b>' + esc(s.title) + '</b><span>' + starsHtml({ setId: s.setId, md5: s.md5, beatmapId: e.beatmapId || 0 }) + esc(s.version) + ' ' + U.mods(s.mods) + '</span></div></div>' +
+      '<div class="tt-body"><div class="tt-val"><small>' + esc(m ? m.title : '') + '</small><b>' + esc(val) + '</b></div>' +
+      '<div class="tt-meta">' + esc(meta.join(' · ')) + '</div><div class="tt-hint">' + U.icon('calendar') + esc(U.date(p.date) + ' · ' + U.ago(p.date)) +
+      '<span class="sp"></span>' + U.icon('play') + 'click to open</div></div>';
   };
   function chartCard(m, sums, i) {
     const t = trend(series(sums, m).map((p) => p.y), m);
     return '<div class="card chartCard" style="--i:' + i + '"><div class="chartHead"><div><h3>' + U.icon(m.icon) + esc(m.title) + '</h3><div class="hint">' + esc(m.hint) + '</div></div>' +
-      trendChip(t) + '</div><canvas data-metric="' + m.id + '"></canvas></div>';
+      trendChip(t, m.id) + '</div><canvas data-metric="' + m.id + '"></canvas></div>';
   }
   function mountCharts(root, sums, smooth) {
     for (const cv of root.querySelectorAll('canvas[data-metric]')) {
       const m = metric(cv.dataset.metric);
       C.line(cv, { points: series(sums, m), smooth: smooth || 5, color: m.color, zero: m.zero, minSpan: m.minSpan, fmt: m.fmt, axis: m.axis, labels: m.labels, robust: true,
-        tooltip: tipFor, onClick: (p) => openReplay(p.id) });
+        tooltip: (p, val) => tipFor(p, val, m), onClick: (p) => openReplay(p.id) });
     }
+    bindTrendTips(root, sums);
   }
   function emptyBox(title, text) {
     return '<div class="empty"><div>' + U.icon('disc-3', 'big') + '<h1>' + esc(title) + '</h1><p class="sub">' + esc(text) + '</p></div></div>';
@@ -353,9 +400,9 @@
       const cur = vals.length ? mean(vals.slice(-k)) : NaN;
       const dec = m.id === 'acc' ? 2 : m.id === 'ur' ? 0 : 1;
       const unit = m.id === 'timing' ? 'ms' : m.id === 'aim' || m.id === 'acc' ? '%' : '';
-      return '<div class="card tile" style="--i:' + i + '"><div class="k">' + U.icon(m.icon) + esc(label) + '</div>' +
-        '<div class="v num"><span data-count="' + (isFinite(cur) ? cur.toFixed(dec) : 'x') + '" data-dec="' + dec + '"' + ((m.id === 'timing' || m.id === 'aim') && cur > 0 ? ' data-prefix="+"' : '') + '>–</span><small>' + unit + '</small></div>' +
-        trendChip(trend(vals, m)) + '<canvas data-spark="' + m.id + '"></canvas></div>';
+      return '<div class="card tile t2" style="--i:' + i + '"><div class="tTop"><div class="k">' + U.icon(m.icon) + '<div>' + esc(label) + '<small>avg of your last ' + k + ' plays</small></div></div>' +
+        '<div class="tVal"><span class="v num"><span data-count="' + (isFinite(cur) ? cur.toFixed(dec) : 'x') + '" data-dec="' + dec + '"' + ((m.id === 'timing' || m.id === 'aim') && cur > 0 ? ' data-prefix="+"' : '') + '>–</span><small>' + unit + '</small></span>' +
+        trendBadge(trend(vals, m), m.id) + '</div></div><canvas data-spark="' + m.id + '"></canvas></div>';
     };
     const causes = {};
     const tips = {};
@@ -369,7 +416,7 @@
     const bar = (label, w, val) => '<div class="barRow"><span>' + esc(label) + '</span><div class="track"><div class="fill" style="width:' + w + '%"></div></div><b class="num" style="text-align:right">' + val + '</b></div>';
     const recent = S.replays.filter(matches).slice(0, 12);
     el.innerHTML = head +
-      '<div class="grid tiles stagger">' + tile(metric('timing'), 'Timing (last 5)', 0) + tile(metric('ur'), 'Consistency · UR', 1) + tile(metric('aim'), 'Jump landing', 2) + tile(metric('acc'), 'Accuracy', 3) + '</div>' +
+      '<div class="grid tiles stagger">' + tile(metric('timing'), 'Timing offset', 0) + tile(metric('ur'), 'Consistency · UR', 1) + tile(metric('aim'), 'Jump landing', 2) + tile(metric('acc'), 'Accuracy', 3) + '</div>' +
       '<div class="dash grow stagger">' + METRICS.map((m, i) => chartCard(m, all, i + 4)).join('') +
       '<div class="side">' +
       '<div class="card bars" style="--i:10"><h2>' + U.icon('circle-x') + 'Why you miss</h2>' + (ck.length ? ck.map((k) => bar(CAUSE[k] || k, Math.round((100 * causes[k]) / maxC), causes[k])).join('') : '<div class="mut">No misses</div>') + '</div>' +
@@ -734,6 +781,7 @@
     $('optAuto').checked = !!(S.init && S.init.autoAnalysis);
     $('optOnline').checked = !(S.init && S.init.onlineInfo === false);
     if (S.init && typeof S.init.testTip === 'number') RV.testTip = S.init.testTip;
+    if (S.init && S.init.testOpts) RV.testOpts = true;
     S.sums = (await api.getSummaries()) || {};
     handleOpen = (d) => {
       const id = d && typeof d === 'object' ? d.id : d;

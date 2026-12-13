@@ -8,6 +8,7 @@
   const esc = U.esc;
   const $ = (id) => document.getElementById(id);
   let maps = null; // { key, cats }
+  let round = 0; // "Other maps" pages through the list
   let loading = false;
   let error = '';
 
@@ -104,7 +105,7 @@
     const el = $('v-practice');
     const pr = profile(ctx);
     const head = (sub) => '<div class="phead"><h1>Practice</h1><span class="sub">' + sub + '</span><span class="sp"></span>' +
-      '<button class="btn" id="prRefresh">' + U.icon('refresh-cw') + 'Refresh maps</button></div>';
+      '<button class="btn" id="prRefresh" title="Show the next training maps from the list">' + U.icon('refresh-cw') + 'Other maps</button></div>';
     if (!pr) {
       el.innerHTML = head('your training plan') + emptyBox('No plays analysed yet', 'Play a few maps – your plan builds itself from your replays.');
       return;
@@ -118,6 +119,7 @@
       '<div class="plan grow stagger">' + pr.focus.map((f, i) => card(f, i)).join('') + '</div>';
     for (const b of el.querySelectorAll('[data-example]')) b.onclick = () => ctx.openReplay(b.dataset.example);
     $('prRefresh').onclick = () => {
+      round++;
       maps = null;
       error = '';
       render(ctx);
@@ -127,21 +129,40 @@
     else if (!loading) loadMaps(ctx, pr, key);
     else fillMaps(pr);
   }
+  const CAT_NAME = { jumps: 'Aim · jumps', streams: 'Tapping · streams', reading: 'Reading', accuracy: 'Accuracy', sliders: 'Sliders', stamina: 'Stamina' };
+  // every card has the same blocks in the same place: head · why · actions · drills · maps
   function card(f, i) {
-    const drills = (DRILLS[f.id] || []).concat((f.also || []).map((x) => (DRILLS[x.id] || [])[0]).filter(Boolean)).slice(0, 4);
-    return '<div class="card pcard" style="--i:' + i + '"><div class="pHead"><span class="pNum">' + (i + 1) + '</span><span class="pIco">' + U.icon(ICON[f.cat] || 'target') + '</span>' +
-      '<div style="min-width:0"><b>' + esc(f.title) + '</b><div class="sev"><i style="width:' + Math.round(f.sev * 100) + '%"></i></div></div></div>' +
-      '<p class="why">' + esc(f.why) + (f.also || []).map((x) => '<br><span class="also">' + U.icon('info') + esc(x.why) + '</span>').join('') + '</p>' +
-      (f.example ? '<button class="btn small" data-example="' + f.example.id + '">' + U.icon('play') + 'Show me in my worst replay</button>' : '') +
-      '<h2>' + U.icon('list-checks') + 'Drills</h2><ul class="drills">' + drills.map((d) => '<li>' + U.icon('check') + '<span>' + esc(d) + '</span></li>').join('') + '</ul>' +
-      '<h2>' + U.icon('map') + 'Training maps <span class="mut" style="text-transform:none;letter-spacing:0">' + f.window[0].toFixed(1) + '–' + f.window[1].toFixed(1) + '★</span></h2>' +
+    const drills = (DRILLS[f.id] || []).concat((f.also || []).map((x) => (DRILLS[x.id] || [])[0]).filter(Boolean)).slice(0, 3);
+    const sevTxt = f.sev >= 0.66 ? 'big' : f.sev >= 0.33 ? 'medium' : 'small';
+    return '<div class="card pcard u" style="--i:' + i + '">' +
+      '<div class="pHead"><span class="pNum">' + (i + 1) + '</span><span class="pIco">' + U.icon(ICON[f.cat] || 'target') + '</span>' +
+      '<div class="pT"><b>' + esc(f.title) + '</b><small>' + esc(CAT_NAME[f.cat] || f.cat) + ' · ' + sevTxt + ' problem</small></div>' +
+      '<div class="sev" title="How big this problem is in your recent plays"><i style="width:' + Math.round(f.sev * 100) + '%"></i></div></div>' +
+      '<div class="why">' + esc(f.why) + (f.also || []).slice(0, 1).map((x) => '<span class="also">' + U.icon('info') + esc(x.why) + '</span>').join('') + '</div>' +
+      '<div class="pActs">' + (f.example ? '<button class="btn small" data-example="' + f.example.id + '">' + U.icon('play') + 'Show me in my worst replay</button>'
+        : '<button class="btn small" disabled>' + U.icon('play') + 'No example replay</button>') +
+      '<span class="chip">' + U.icon('star') + f.window[0].toFixed(1) + '–' + f.window[1].toFixed(1) + '★</span></div>' +
+      '<div class="pSec">' + U.icon('list-checks') + 'Drills</div><ul class="drills">' + drills.map((d) => '<li>' + U.icon('check') + '<span>' + esc(d) + '</span></li>').join('') + '</ul>' +
+      '<div class="pSec">' + U.icon('map') + 'Training maps<span class="sp"></span><span class="pCount" data-count-for="' + f.cat + '"></span></div>' +
       '<div class="pmaps" data-cat="' + f.cat + '"><div class="mut">Finding maps …</div></div></div>';
+  }
+  function mapTip(m) {
+    const f = m.feat || {};
+    const rows = [];
+    if (f.jumpShare !== undefined) rows.push(['Jumps', Math.round(f.jumpShare * 100) + '%'], ['Streams', Math.round(f.streamShare * 100) + '%'], ['Sliders', Math.round(f.sliderShare * 100) + '%']);
+    rows.push(['AR / OD / CS', [f.ar, f.od, f.cs].map((v) => (v === undefined ? '–' : +(+v).toFixed(1))).join(' / ')], ['BPM · length', (f.bpm || '–') + ' · ' + U.dur((f.length || m.length || 0) * 1000)]);
+    if (f.maxRun) rows.push(['Longest stream', f.maxRun + ' notes']);
+    const bg = 'background-image:linear-gradient(180deg, rgba(12,8,11,.05), rgba(12,8,11,.92)),url(&quot;reviewer://cover/' + m.setId + '/card@2x&quot;)';
+    return '<div class="tt-banner" style="' + bg + '"><div class="tt-bt"><b>' + esc(m.title) + '</b><span>' + U.starBadge(m.stars) + esc(m.version) + '</span></div></div>' +
+      '<div class="tt-body"><div class="tt-meta">' + esc(m.artist) + ' · mapped by ' + esc(m.creator || '?') + '</div>' +
+      '<div class="tt-grid">' + rows.map((r) => '<span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b>').join('') + '</div>' +
+      (m.why && m.why.length ? '<div class="tt-hint">' + U.icon('users') + 'Recommended by ' + esc(m.why.slice(0, 2).join(', ')) + '</div>' : '') + '</div>';
   }
   async function loadMaps(ctx, pr, key) {
     if (!api || !api.practiceMaps) return;
     loading = true;
     const res = await api.practiceMaps({
-      cats: pr.focus.map((f) => ({ id: f.cat, lo: f.window[0], hi: f.window[1], n: 7 })),
+      cats: pr.focus.map((f) => ({ id: f.cat, lo: f.window[0], hi: f.window[1], n: 8, offset: round })),
       played: ctx.played,
     });
     loading = false;
@@ -156,24 +177,23 @@
       if (loading) continue;
       const list = (maps && maps.cats[box.dataset.cat]) || [];
       if (!list.length) {
-        box.innerHTML = '<div class="mut">' + esc(error || 'No fitting maps found – try “Refresh maps” later.') + '</div>';
+        box.innerHTML = '<div class="mut">' + esc(error || 'No fitting maps in the list for this level yet.') + '</div>';
         continue;
       }
+      const cnt = document.querySelector('#v-practice [data-count-for="' + box.dataset.cat + '"]');
+      if (cnt) cnt.textContent = list.length + (list[0] && list[0].curated ? ' from community lists' : ' found');
       box.innerHTML = list.map((m, i) => {
-        const f = m.feat;
-        const tags = [];
-        if (f.jumpShare >= 0.4) tags.push('jumps ' + Math.round(f.jumpShare * 100) + '%');
-        if (f.streamShare >= 0.05) tags.push('streams ' + Math.round(f.streamShare * 100) + '%');
-        if (f.sliderShare >= 0.4) tags.push('sliders ' + Math.round(f.sliderShare * 100) + '%');
-        tags.push('AR ' + (+f.ar).toFixed(1), 'OD ' + (+f.od).toFixed(1), f.bpm + ' BPM', U.dur(f.length * 1000));
-        return '<div class="pmap" style="--i:' + i + '"><div class="thumb">' + U.coverImg(['reviewer://cover/' + m.setId + '/list@2x']) + '</div>' +
-          '<div style="min-width:0"><b title="' + esc(m.artist + ' – ' + m.title) + '">' + esc(m.title) + '</b><span>' + U.starBadge(m.stars) + esc(m.version) + '</span>' +
-          '<small>' + esc(tags.join(' · ')) + '</small></div>' +
+        const f = m.feat || {};
+        const meta = [(f.bpm || '?') + ' BPM', U.dur((f.length || m.length || 0) * 1000)];
+        return '<div class="pmap" style="--i:' + i + '" data-i="' + i + '"><div class="thumb">' + U.coverImg(['reviewer://cover/' + m.setId + '/list@2x']) + '</div>' +
+          '<div class="pmMain"><b>' + esc(m.title) + '</b><span>' + U.starBadge(m.stars) + '<em>' + esc(m.version) + '</em><small>' + esc(meta.join(' · ')) + '</small></span></div>' +
+          '<span class="pmKey">' + esc(m.key || '') + '</span>' +
           '<div class="pAct">' + (m.installed ? '<span class="have" title="Already in your osu! library">' + U.icon('check') + '</span>'
             : '<button class="iconBtn sm" title="Download &amp; import into osu!" data-get="' + m.setId + '">' + U.icon('download') + '</button>') +
           '<button class="iconBtn sm" title="Open on osu.ppy.sh" data-url="https://osu.ppy.sh/beatmapsets/' + m.setId + '#osu/' + m.beatmapId + '">' + U.icon('external-link') + '</button></div></div>';
       }).join('');
       U.loadCovers(box);
+      if (window.Charts && window.Charts.bindTip) for (const row of box.querySelectorAll('.pmap')) window.Charts.bindTip(row, () => mapTip(list[+row.dataset.i]));
       for (const b of box.querySelectorAll('[data-url]')) b.onclick = () => api && api.openUrl(b.dataset.url);
       for (const b of box.querySelectorAll('[data-get]')) {
         b.onclick = async () => {

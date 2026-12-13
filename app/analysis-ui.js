@@ -25,6 +25,28 @@
     noclick: 'Not clicked', 'noclick-there': 'Not clicked (cursor was there)',
   };
   const RESLABEL = { great: '300', ok: '100', meh: '50', miss: 'Miss' };
+  const SLIDER_WHY = {
+    released: 'Let go of the key too early', slipped: 'Cursor slipped off the slider ball', 'wrong-key': 'Held the wrong key', 'late-head': 'Slider started too late',
+  };
+  // viewer options (gear popover), remembered between sessions
+  const OPT_KEY = 'rv-opts-v1';
+  const opts = Object.assign({
+    music: true, vol: 0.6, clicks: false, clickVol: 0.5, hits: false, bg: true, dim: 0.78, ideal: true, trail: true, hud: true,
+    lead: 1.5, wSpeed: 0.5, rewind: true, auto: false, level: 'miss',
+  }, (() => {
+    try {
+      return JSON.parse(localStorage.getItem(OPT_KEY) || '{}');
+    } catch (e) {
+      return {};
+    }
+  })());
+  const saveOpts = () => {
+    try {
+      localStorage.setItem(OPT_KEY, JSON.stringify(opts));
+    } catch (e) {
+      /* ignore */
+    }
+  };
 
   let rep = null; // analysis report
   let entry = null; // library entry of the open replay (cover, ids)
@@ -35,7 +57,11 @@
   let stopAt = null;
   let focus = null; // { t, until } highlighted moment
   let activeTip = null;
-  let errors = []; // times of mistakes for prev/next
+  let errors = []; // mistakes for prev/next: { t (moment), at (object time), o, ev, kind }
+  let allMistakes = [];
+  let walk = null; // mistake walkthrough: { m, phase: lead|rewind|freeze, end, from, ts0, frozenAt, prevSpeed }
+  let countdown = null; // { b: beat length, first } when the map has a countdown
+  let prevT = 0; // map time of the previous frame (sounds)
   let lastTs = 0;
   let testTip = null;
   const tmp = [0, 0];
@@ -76,10 +102,26 @@
     rep = A.analyze(map, replay);
     rep.replayHeader = replay;
     entry = e;
-    errors = [];
-    for (const o of rep.objects) if (o.res && o.res !== 'great') errors.push(o.t);
-    for (const e of rep.sliderEvents) if (e.kind !== 'tail') errors.push(e.t);
-    errors.sort((a, b) => a - b);
+    allMistakes = [];
+    const objOf = new Map(rep.objects.map((o) => [o.i, o]));
+    for (const o of rep.objects) {
+      if (!o.res || o.res === 'great') continue;
+      allMistakes.push({ t: o.press && (o.res !== 'miss' || o.cause === 'aim' || o.cause === 'early' || o.cause === 'notelock' || o.cause === 'skipped') ? o.press.t : o.t, at: o.t, o, kind: o.res });
+    }
+    for (const ev of rep.sliderEvents) allMistakes.push({ t: ev.t, at: ev.t, o: objOf.get(ev.obj), ev, kind: ev.kind === 'tail' ? 'tail' : 'break' });
+    allMistakes.sort((a, b) => a.t - b.t);
+    filterMistakes();
+    walk = null;
+    // countdown before the first note (General: Countdown 0 none, 1 normal, 2 half, 3 double; default 1)
+    const cdType = map.general && map.general.Countdown !== undefined ? parseInt(map.general.Countdown, 10) : 1;
+    const tp = (map.timingPoints || []).find((x) => x.uninherited !== false && x.beatLength > 0);
+    countdown = null;
+    if (cdType > 0 && tp) {
+      const b = tp.beatLength * (cdType === 2 ? 2 : cdType === 3 ? 0.5 : 1);
+      const first = rep.proc.firstTime;
+      if (first - 4 * b > -500) countdown = { b, first };
+    }
+    loadMedia(e);
     activeTip = null;
     playing = false;
     stopAt = null;
@@ -102,6 +144,7 @@
       const el = tip ? document.querySelectorAll('#tips .tip')[rep.tips.indexOf(tip)] : null;
       if (el) setTimeout(() => el.click(), 400);
     }
+    if (RV.testOpts) setTimeout(() => $('rvOpts').classList.remove('hidden'), 300);
     if (RV.onLoaded) RV.onLoaded(e, rep, replay);
     return true;
   }
@@ -115,6 +158,7 @@
   // ------------------------------------------------------------- header
   function renderHeader() {
     const m = rep.meta;
+    rep._maxCombo = (rep.events || []).length; // every judgement can add one combo
     const c = rep.check.lazer;
     const h = rep.replayHeader;
     const grade = UI.gradeOf({ rank: h.lazer && h.lazer.rank, n300: c.great, n100: c.ok, n50: c.meh, miss: c.miss, mods: m.mods });
@@ -125,7 +169,7 @@
       '<div class="ttl"><b>' + esc(m.title) + ' <span class="mut" style="display:inline;font-weight:600">[' + esc(m.diff) + ']</span></b>' +
       '<span>' + esc(m.artist) + ' · ' + UI.icon('user') + esc(m.creator) + ' · ' + UI.icon('calendar') + esc(UI.date(m.date)) + ' ' + UI.mods(m.mods) + '</span></div>' +
       '<div class="judg"><span style="color:var(--fg)"><small>Acc</small><i data-count="' + (m.acc * 100).toFixed(2) + '" data-dec="2" data-suffix="%"></i></span>' +
-      '<span><small>Combo</small>' + m.combo + 'x</span><span style="color:var(--great)"><small>300</small>' + c.great + '</span>' +
+      '<span><small>Combo</small>' + m.combo + 'x<em class="of">/' + (rep._maxCombo || '?') + '</em></span><span style="color:var(--great)"><small>300</small>' + c.great + '</span>' +
       '<span style="color:var(--ok)"><small>100</small>' + c.ok + '</span><span style="color:var(--meh)"><small>50</small>' + c.meh + '</span>' +
       '<span style="color:var(--miss)"><small>Miss</small>' + c.miss + '</span></div></div>';
     UI.loadCovers($('rvHero'));
@@ -161,12 +205,35 @@
     });
   }
 
-  function showMoment(time) {
-    t = time - 900 * rep.meta.rate;
-    stopAt = time + 450 * rep.meta.rate;
-    focus = { t: time };
-    if (speed > 0.5) setSpeed(0.5);
+  // which mistakes N/P step through (gear menu)
+  function filterMistakes() {
+    const keep = { miss: ['miss', 'break'], meh: ['miss', 'break', 'meh', 'tail'], all: ['miss', 'break', 'meh', 'tail', 'ok'] }[opts.level] || ['miss', 'break'];
+    errors = allMistakes.filter((m) => keep.includes(m.kind));
+    const c = $('mCnt');
+    if (c) c.textContent = String(errors.length);
+  }
+  // mistake walkthrough: play the lead-in, then rewind to the exact moment and freeze with an explanation
+  function startWalk(m) {
+    const rate = rep.meta.rate;
+    walk = { m, phase: 'lead', end: m.t + (opts.rewind ? 320 : 0) * rate, prevSpeed: walk ? walk.prevSpeed : speed };
+    t = m.t - opts.lead * 1000 * rate;
+    stopAt = null;
+    focus = { t: m.at };
+    setSpeed(opts.wSpeed, true);
     playing = true;
+    const k = errors.indexOf(m);
+    if ($('mIdx')) $('mIdx').textContent = k >= 0 ? String(k + 1) : '–';
+  }
+  function endWalk() {
+    if (!walk) return;
+    setSpeed(walk.prevSpeed, true);
+    walk = null;
+  }
+  function showMoment(time) {
+    let best = null;
+    for (const m of allMistakes) if (!best || Math.abs(m.at - time) < Math.abs(best.at - time)) best = m;
+    if (!best || Math.abs(best.at - time) > 5) best = { t: time, at: time, o: rep.objects.find((q) => Math.abs(q.t - time) < 1) || null, kind: 'moment' };
+    startWalk(best);
   }
 
   // ------------------------------------------------------------- charts
@@ -462,6 +529,15 @@
     const r = proc.radius;
     const objs = proc.objects;
     const pre = proc.preempt;
+    // background of the map, dimmed
+    if (opts.bg && media.bgOk) {
+      const iw = media.bg.naturalWidth;
+      const ih = media.bg.naturalHeight;
+      const k = Math.max(VW / iw, VH / ih);
+      g.drawImage(media.bg, (VW - iw * k) / 2, (VH - ih * k) / 2, iw * k, ih * k);
+      g.fillStyle = 'rgba(6,4,7,' + opts.dim + ')';
+      g.fillRect(0, 0, VW, VH);
+    }
     // playfield
     g.strokeStyle = '#1d2030';
     g.lineWidth = 1;
@@ -469,7 +545,7 @@
 
     const byIdx = new Map(rep.objects.map((o) => [o.i, o]));
     // ideal line between upcoming objects
-    if ($('optIdeal').checked) {
+    if (opts.ideal) {
       g.setLineDash([6, 6]);
       g.lineWidth = 2;
       for (let i = 1; i < objs.length; i++) {
@@ -639,8 +715,8 @@
     const F = rep.frames;
     const i = frameIdx(t);
     if (i >= 0) {
-      if ($('optTrail').checked) {
-        const t0 = t - 260 * rep.meta.rate;
+      if (opts.trail || (walk && walk.phase !== 'lead')) {
+        const t0 = t - (walk && walk.phase !== 'lead' ? 600 : 260) * rep.meta.rate;
         let j = i;
         while (j > 0 && F.t[j - 1] >= t0) j--;
         for (let k = j + 1; k <= i; k++) {
@@ -682,13 +758,17 @@
       });
     }
 
+    drawBreakAndCountdown(g);
+    if (walk) drawMistake(g, walk.m);
+    if (opts.hud) drawHud(g);
+
     // info box: last judged object
     let last = null;
     for (const o of rep.objects) {
       const jt = o.press && !o.press.miss ? o.press.t : o.t + rep.windows.meh;
       if (jt <= t && jt > t - 1200) last = o;
     }
-    if (last) {
+    if (last && !walk) {
       const lines = [];
       lines.push((last.kind === 'slider' ? 'Slider' : 'Circle') + ' ' + (last.i + 1) + ' · ' + (last.res === 'miss' ? 'Miss – ' + (CAUSE[last.cause] || '') : RESLABEL[last.res]));
       if (last.off !== null && last.res !== 'miss') lines.push('Timing ' + sign(last.off, 1) + ' ms (' + (last.off < 0 ? 'early' : 'late') + ')');
@@ -709,10 +789,489 @@
     }
   }
 
+  // -------------------------------------------------------------- media
+  // music + background of the map: served by the main process from the osu! files it saw via tosu
+  const media = { aud: new Audio(), audOk: false, bg: new Image(), bgOk: false, md5: '', hint: '' };
+  media.aud.preload = 'auto';
+  media.aud.oncanplay = () => (media.audOk = true);
+  media.aud.onerror = () => {
+    media.audOk = false;
+    if (media.md5) media.hint = 'music: select this map once in osu! (song select) – the reviewer picks it up';
+    syncOptsUi();
+  };
+  media.bg.onload = () => (media.bgOk = true);
+  media.bg.onerror = () => {
+    const tried = media.bgTry || [];
+    if (tried.length) {
+      media.bg.src = tried.shift();
+      media.bgTry = tried;
+    } else media.bgOk = false;
+  };
+  function loadMedia(e) {
+    const md5 = (e && e.md5) || (rep.replayHeader && rep.replayHeader.beatmapMd5) || '';
+    media.md5 = md5;
+    media.hint = '';
+    media.audOk = false;
+    media.bgOk = false;
+    media.aud.pause();
+    media.aud.preservesPitch = !rep.meta.mods.some((m) => m === 'NC' || m === 'DC');
+    if (md5) media.aud.src = 'reviewer://media/' + md5 + '/audio';
+    else media.aud.removeAttribute('src');
+    const urls = [];
+    if (md5) urls.push('reviewer://media/' + md5 + '/bg', 'reviewer://bg/' + md5);
+    if (e && e.setId > 0) urls.push('reviewer://cover/' + e.setId + '/cover@2x');
+    media.bgTry = urls.slice(1);
+    if (urls.length) media.bg.src = urls[0];
+    syncOptsUi();
+  }
+  let actx = null;
+  let clickBuf = null;
+  let hitBuf = null;
+  function ensureAudio() {
+    if (actx) {
+      if (actx.state === 'suspended') actx.resume();
+      return;
+    }
+    try {
+      actx = new AudioContext();
+    } catch (e) {
+      return;
+    }
+    const sr = actx.sampleRate;
+    // your key presses: short filtered noise tick
+    clickBuf = actx.createBuffer(1, Math.round(sr * 0.03), sr);
+    const c = clickBuf.getChannelData(0);
+    for (let i = 0; i < c.length; i++) c[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.004));
+    // perfect hitsound: soft wooden "tock"
+    hitBuf = actx.createBuffer(1, Math.round(sr * 0.06), sr);
+    const h = hitBuf.getChannelData(0);
+    for (let i = 0; i < h.length; i++) h[i] = Math.sin((2 * Math.PI * 1150 * i) / sr) * Math.exp(-i / (sr * 0.012)) * 0.8;
+  }
+  function blip(buf, vol) {
+    if (!actx || !buf) return;
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    const gn = actx.createGain();
+    gn.gain.value = vol;
+    src.connect(gn).connect(actx.destination);
+    src.start();
+  }
+  // audio follows the replay clock; when it plays, it is the clock
+  function syncAudio() {
+    const a = media.aud;
+    const rateNow = speed * rep.meta.rate;
+    const want = playing && opts.music && media.audOk && t >= 0 && (!a.duration || t < a.duration * 1000 - 50) && rateNow >= 0.0625 && rateNow <= 4;
+    if (!want) {
+      if (!a.paused) a.pause();
+      return;
+    }
+    a.volume = Math.max(0, Math.min(1, opts.vol));
+    if (Math.abs(a.playbackRate - rateNow) > 1e-3) a.playbackRate = rateNow;
+    if (a.paused) {
+      a.currentTime = t / 1000;
+      const pr = a.play();
+      if (pr && pr.catch) pr.catch(() => {});
+      return;
+    }
+    const at = a.currentTime * 1000;
+    if (Math.abs(at - t) > 90) a.currentTime = t / 1000;
+    else t += (at - t) * 0.5;
+  }
+  // your clicks / perfect hitsounds while playing forward
+  function playSounds() {
+    if (!playing || !(opts.clicks || opts.hits) || t <= prevT || t - prevT > 300 * rep.meta.rate) return;
+    ensureAudio();
+    if (opts.clicks) for (const p of rep.presses) if (p.t > prevT && p.t <= t) blip(clickBuf, opts.clickVol);
+    if (opts.hits) for (const o of rep.proc.objects) if (o.time > prevT && o.time <= t && o.kind !== 'spinner') blip(hitBuf, opts.clickVol * 0.9);
+  }
+
+  // --------------------------------------------------- mistake walkthrough
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  function stepWalk(ts) {
+    const w = walk;
+    if (w.phase === 'lead') {
+      if (!playing) {
+        w.phase = 'pause';
+        return;
+      }
+      if (t >= w.end) {
+        playing = false;
+        if (opts.rewind && t > w.m.t + 5) {
+          w.phase = 'rewind';
+          w.from = t;
+          w.ts0 = ts;
+        } else {
+          t = w.m.t;
+          w.phase = 'freeze';
+          w.frozenAt = ts;
+        }
+      }
+    } else if (w.phase === 'rewind') {
+      const p = Math.min(1, (ts - w.ts0) / 520);
+      t = w.from + (w.m.t - w.from) * ease(p);
+      if (p >= 1) {
+        w.phase = 'freeze';
+        w.frozenAt = ts;
+      }
+    } else if (w.phase === 'freeze') {
+      t = w.m.t;
+      if (opts.auto && ts - w.frozenAt > 2800) {
+        const k = errors.indexOf(w.m);
+        if (k >= 0 && errors[k + 1]) startWalk(errors[k + 1]);
+      }
+    }
+  }
+  function mistakeText(m) {
+    const o = m.o;
+    const r = rep.proc.radius;
+    const rate = rep.meta.rate;
+    if (m.kind === 'break' || m.kind === 'tail') {
+      const why = SLIDER_WHY[m.ev.why] || 'Lost the slider';
+      return { tag: m.kind === 'tail' ? 'Slider end missed' : 'Slider break', col: COL.brk, main: why,
+        sub: m.ev.why === 'slipped' && m.ev.dist ? 'Cursor was ' + (m.ev.dist / 2.4).toFixed(1) + '× outside the follow circle' : m.kind === 'tail' ? 'Costs accuracy, not combo' : 'Breaks your combo' };
+    }
+    if (m.kind === 'moment' || !o) return { tag: 'Example', col: COL.acc, main: 'This moment', sub: '' };
+    const off = o.off;
+    const timing = off !== null && off !== undefined ? Math.abs(Math.round(off)) + ' ms ' + (off < 0 ? 'early' : 'late') : '';
+    if (o.res === 'miss') {
+      const cause = CAUSE[o.cause] || 'Miss';
+      let sub = '';
+      if (o.cause === 'aim' && o.press) sub = 'Clicked ' + Math.round(Math.hypot(o.press.x - o.x, o.press.y - o.y) - r) + ' px outside the circle';
+      else if (o.cause === 'early' && o.press) sub = 'Clicked ' + Math.round((o.t - o.press.t) / rate) + ' ms before the note – outside the hit window';
+      else if (o.cause === 'late') sub = 'The click came after the hit window closed';
+      else if (o.cause === 'notelock') sub = 'The previous note was still active, so this click was ignored';
+      else if (o.cause === 'noclick-there') sub = 'Your cursor was on the note – you just did not press';
+      else if (o.cause === 'noclick') sub = 'No key press and the cursor was elsewhere';
+      else if (o.cause === 'skipped') sub = 'You clicked the next note instead';
+      return { tag: 'Miss', col: COL.miss, main: cause, sub };
+    }
+    let main = timing ? 'Hit ' + timing : RESLABEL[o.res];
+    let sub = '';
+    if (o.aim && o.cat === 'jump') {
+      const al = o.aim.along;
+      sub = Math.abs(al) < 0.2 * r ? 'Aim was fine – it was the timing' : al > 0 ? 'Landed ' + Math.round(al) + ' px past the centre (overflick)' : 'Landed ' + Math.round(-al) + ' px short of the centre';
+    }
+    return { tag: RESLABEL[o.res], col: COL[o.res], main, sub };
+  }
+  function drawMistake(g, m) {
+    const o = m.o;
+    const r = rep.proc.radius;
+    const freeze = walk.phase === 'freeze' || walk.phase === 'pause';
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+    const info = mistakeText(m);
+    // where it happened
+    const px = m.ev ? m.ev.x : o ? o.x : null;
+    const py = m.ev ? m.ev.y : o ? o.y : null;
+    if (px !== null && px !== undefined) {
+      g.strokeStyle = info.col;
+      g.globalAlpha = freeze ? 0.6 + 0.4 * pulse : 0.45;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(X(px), Y(py), r * sc * (m.ev ? 2.4 : 1.35 + 0.12 * pulse), 0, Math.PI * 2);
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    if (freeze) {
+      // cursor path around the moment: before (solid) and after (dashed)
+      const F = rep.frames;
+      const i0 = Math.max(0, frameIdx(m.t - 500 * rep.meta.rate));
+      const i1 = Math.max(0, frameIdx(m.t + 250 * rep.meta.rate));
+      const im = Math.max(0, frameIdx(m.t));
+      g.lineWidth = 2;
+      g.setLineDash([4, 5]);
+      g.strokeStyle = 'rgba(255,255,255,0.35)';
+      g.beginPath();
+      for (let k = im; k <= i1; k++) (k === im ? g.moveTo : g.lineTo).call(g, X(F.x[k]), Y(F.y[k]));
+      g.stroke();
+      g.setLineDash([]);
+      for (let k = i0 + 1; k <= im; k++) {
+        g.strokeStyle = 'rgba(120,220,255,' + (0.25 + (0.75 * (k - i0)) / Math.max(1, im - i0)) + ')';
+        g.beginPath();
+        g.moveTo(X(F.x[k - 1]), Y(F.y[k - 1]));
+        g.lineTo(X(F.x[k]), Y(F.y[k]));
+        g.stroke();
+      }
+      // click vs. target
+      if (o && o.press && !m.ev) {
+        const cx = X(o.press.x);
+        const cy = Y(o.press.y);
+        g.strokeStyle = info.col;
+        g.lineWidth = 2;
+        g.setLineDash([5, 4]);
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(X(o.x), Y(o.y));
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = info.col;
+        g.beginPath();
+        g.arc(cx, cy, 5, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#fff';
+        g.beginPath();
+        g.arc(X(o.x), Y(o.y), 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      // timing bar under the note: hit windows + where the click landed
+      if (o && o.off !== null && o.off !== undefined && !m.ev) {
+        const W = rep.timing.windows;
+        const bw = Math.max(120, r * sc * 4);
+        const bx = X(o.x) - bw / 2;
+        const by = Math.min(VH - 30, Y(o.y) + r * sc * 1.6 + 8);
+        const xOf = (v) => bx + bw / 2 + (Math.max(-W.meh, Math.min(W.meh, v)) / W.meh) * (bw / 2);
+        g.fillStyle = 'rgba(14,10,13,0.85)';
+        g.fillRect(bx - 6, by - 6, bw + 12, 22);
+        g.fillStyle = rgba([255, 204, 34], 0.55);
+        g.fillRect(xOf(-W.meh), by, xOf(W.meh) - xOf(-W.meh), 8);
+        g.fillStyle = rgba([179, 217, 68], 0.7);
+        g.fillRect(xOf(-W.ok), by, xOf(W.ok) - xOf(-W.ok), 8);
+        g.fillStyle = rgba([102, 204, 255], 0.85);
+        g.fillRect(xOf(-W.great), by, xOf(W.great) - xOf(-W.great), 8);
+        g.fillStyle = '#fff';
+        g.fillRect(xOf(0) - 0.5, by - 3, 1, 14);
+        g.fillStyle = info.col;
+        const mx = xOf(o.off);
+        g.beginPath();
+        g.moveTo(mx, by - 4);
+        g.lineTo(mx - 5, by - 10);
+        g.lineTo(mx + 5, by - 10);
+        g.fill();
+        g.fillRect(mx - 1, by - 4, 2, 16);
+      }
+    }
+    // banner
+    const k = errors.indexOf(m);
+    const label = info.tag.toUpperCase();
+    g.font = '800 12px Segoe UI';
+    const lw = g.measureText(label).width + 16;
+    g.font = '700 15px Segoe UI';
+    const mw = g.measureText(info.main).width;
+    g.font = '12.5px Segoe UI';
+    const sw = info.sub ? g.measureText(info.sub).width : 0;
+    const w = Math.max(lw + 10 + mw, sw) + 28;
+    const h = info.sub ? 54 : 36;
+    const bx = (VW - w) / 2;
+    const by = 12;
+    g.globalAlpha = freeze ? 1 : 0.8;
+    g.fillStyle = 'rgba(16,11,15,0.92)';
+    roundRect(g, bx, by, w, h, 10);
+    g.fill();
+    g.strokeStyle = info.col;
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.fillStyle = info.col;
+    roundRect(g, bx + 12, by + 9, lw, 19, 6);
+    g.fill();
+    g.fillStyle = '#120c10';
+    g.font = '800 12px Segoe UI';
+    g.textAlign = 'left';
+    g.fillText(label, bx + 20, by + 23);
+    g.fillStyle = '#fff';
+    g.font = '700 15px Segoe UI';
+    g.fillText(info.main, bx + 12 + lw + 10, by + 24);
+    if (info.sub) {
+      g.fillStyle = '#cbbfc6';
+      g.font = '12.5px Segoe UI';
+      g.fillText(info.sub, bx + 14, by + 45);
+    }
+    g.globalAlpha = 1;
+    // what is happening
+    g.font = '600 11.5px Segoe UI';
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    const phase = walk.phase === 'lead' ? 'Watch the lead-up …' : walk.phase === 'rewind' ? 'Rewinding to the mistake …' : (k >= 0 ? 'Mistake ' + (k + 1) + ' of ' + errors.length + ' · ' : '') + 'N next · R replay · Space continue';
+    g.fillText(phase, VW / 2, by + h + 17);
+  }
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // ------------------------------------------- breaks, countdown, live stats
+  function drawBreakAndCountdown(g) {
+    const rate = rep.meta.rate;
+    for (const br of rep.proc.breaks || []) {
+      if (t < br.start || t > br.end) continue;
+      const total = br.end - br.start;
+      const left = br.end - t;
+      const cx = VW / 2;
+      const cy = Y(192);
+      const bw = Math.min(360, 512 * sc * 0.7) * (left / total);
+      g.fillStyle = 'rgba(10,7,10,0.55)';
+      g.fillRect(0, cy - 46, VW, 92);
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      g.font = '800 13px Segoe UI';
+      g.textAlign = 'center';
+      g.fillText('BREAK', cx, cy - 20);
+      g.font = '800 34px Segoe UI';
+      g.fillText(String(Math.ceil(left / rate / 1000)), cx, cy + 16);
+      g.fillStyle = COL.acc;
+      g.fillRect(cx - bw / 2, cy + 28, bw, 4);
+      if (left < 1200 * rate && Math.floor(performance.now() / 180) % 2 === 0) {
+        g.fillStyle = 'rgba(255,255,255,0.8)';
+        g.font = '800 24px Segoe UI';
+        g.fillText('▶', cx - 120, cy + 10);
+        g.fillText('◀', cx + 120, cy + 10);
+      }
+    }
+    if (countdown) {
+      const { b, first } = countdown;
+      const k = Math.floor((t - (first - 4 * b)) / b); // 0..3 → 3,2,1,Go
+      if (k >= 0 && k <= 3) {
+        const f = (t - (first - 4 * b)) / b - k;
+        g.globalAlpha = 1 - f * 0.8;
+        g.fillStyle = k === 3 ? COL.acc : '#fff';
+        g.font = '900 ' + Math.round(54 + 30 * (1 - f)) + 'px Segoe UI';
+        g.textAlign = 'center';
+        g.fillText(k === 3 ? 'GO!' : String(3 - k), VW / 2, Y(192) + 20);
+        g.globalAlpha = 1;
+      }
+    }
+  }
+  function drawHud(g) {
+    const s = A.liveStats(rep, t);
+    const x = 12;
+    let y = 12;
+    const w = 168;
+    g.fillStyle = 'rgba(14,10,13,0.78)';
+    roundRect(g, x, y, w, 98, 10);
+    g.fill();
+    g.textAlign = 'left';
+    g.fillStyle = '#fff';
+    g.font = '800 22px Segoe UI';
+    g.fillText((s.acc * 100).toFixed(2) + '%', x + 11, y + 29);
+    g.textAlign = 'right';
+    g.font = '800 18px Segoe UI';
+    g.fillStyle = s.combo ? '#fff' : COL.mut;
+    g.fillText(s.combo + 'x', x + w - 11, y + 28);
+    g.font = '600 11px Segoe UI';
+    g.fillStyle = COL.mut;
+    g.fillText('max ' + s.maxCombo + 'x', x + w - 11, y + 44);
+    g.textAlign = 'left';
+    g.fillText('live accuracy', x + 11, y + 44);
+    y += 54;
+    const cells = [['300', s.great, COL.great], ['100', s.ok, COL.ok], ['50', s.meh, COL.meh], ['✕', s.miss, COL.miss]];
+    cells.forEach(([lab, n, c], i) => {
+      const cx = x + 11 + i * 39;
+      g.fillStyle = c;
+      g.font = '700 10px Segoe UI';
+      g.fillText(lab, cx, y + 10);
+      g.fillStyle = '#fff';
+      g.font = '700 14px Segoe UI';
+      g.fillText(String(n), cx, y + 26);
+    });
+    g.fillStyle = COL.mut;
+    g.font = '10.5px Segoe UI';
+    g.fillText('ticks ' + s.tickHit + '/' + (s.tickHit + s.tickMiss) + ' · ends ' + s.tailHit + '/' + (s.tailHit + s.tailMiss), x + 11, y + 40);
+  }
+
+  // ------------------------------------------------------ options popover
+  function syncOptsUi() {
+    const box = $('rvOpts');
+    if (!box) return;
+    for (const el of box.querySelectorAll('[data-o]')) {
+      const k = el.dataset.o;
+      if (el.type === 'checkbox') el.checked = !!opts[k];
+      else el.value = String(opts[k]);
+    }
+    for (const el of box.querySelectorAll('[data-dep]')) el.classList.toggle('off', !opts[el.dataset.dep]);
+    const hint = $('rvMediaHint');
+    if (hint) {
+      hint.textContent = media.hint || '';
+      hint.style.display = media.hint ? '' : 'none';
+    }
+    const sb = $('bSound');
+    if (sb) {
+      sb.innerHTML = UI.icon(opts.music && !media.hint ? 'volume-2' : 'volume-x');
+      sb.title = media.hint ? media.hint : opts.music ? 'Music on (M)' : 'Music off (M)';
+      sb.classList.toggle('on', opts.music && !media.hint);
+    }
+  }
+  function wireOpts() {
+    const box = $('rvOpts');
+    if (!box) return;
+    for (const el of box.querySelectorAll('[data-o]')) {
+      const ev = el.type === 'range' ? 'input' : 'change';
+      el.addEventListener(ev, () => {
+        const k = el.dataset.o;
+        opts[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? parseFloat(el.value) : isFinite(+el.value) && el.value !== '' ? +el.value : el.value;
+        if (k === 'level' && rep) filterMistakes();
+        if ((k === 'clicks' || k === 'hits') && opts[k]) ensureAudio();
+        saveOpts();
+        syncOptsUi();
+      });
+    }
+    $('bOpts').onclick = (ev) => {
+      ev.stopPropagation();
+      box.classList.toggle('hidden');
+    };
+    $('bSound').onclick = () => {
+      opts.music = !opts.music;
+      saveOpts();
+      syncOptsUi();
+    };
+    document.addEventListener('click', (ev) => {
+      if (!box.classList.contains('hidden') && !box.contains(ev.target) && ev.target !== $('bOpts')) box.classList.add('hidden');
+    });
+    syncOptsUi();
+  }
+
   // ----------------------------------------------------------- timeline
-  function tlRange() {
+  function tlFull() {
     const p = rep.proc;
     return { a: p.firstTime - 1000, b: p.lastTime + 1000 };
+  }
+  // zoom: tv = shown range, tvTo = target (smoothly animated); null = whole map
+  let tv = null;
+  let tvTo = null;
+  function tlRange() {
+    return tv || tlFull();
+  }
+  function animateTimeline() {
+    const full = tlFull();
+    if (!tv && !tvTo) return;
+    const to = tvTo || full;
+    const cur = tv || full;
+    // follow the playhead while playing
+    if (tvTo && playing) {
+      const span = tvTo.b - tvTo.a;
+      if (t > tvTo.b - span * 0.12 || t < tvTo.a) {
+        const a = Math.max(full.a, Math.min(full.b - span, t - span * 0.3));
+        tvTo = { a, b: a + span };
+      }
+    }
+    const k = 0.22;
+    const na = cur.a + (to.a - cur.a) * k;
+    const nb = cur.b + (to.b - cur.b) * k;
+    if (Math.abs(na - to.a) < 2 && Math.abs(nb - to.b) < 2) tv = tvTo ? { a: to.a, b: to.b } : null;
+    else tv = { a: na, b: nb };
+  }
+  function zoomTimeline(factor, frac) {
+    const full = tlFull();
+    const cur = tvTo || tv || full;
+    const span = cur.b - cur.a;
+    const ns = Math.max(1200, Math.min(full.b - full.a, span * factor));
+    if (ns >= full.b - full.a - 1) {
+      tvTo = null;
+      return;
+    }
+    const pivot = cur.a + frac * span;
+    const a = Math.max(full.a, Math.min(full.b - ns, pivot - frac * ns));
+    tvTo = { a, b: a + ns };
+    if (!tv) tv = { a: full.a, b: full.b };
+  }
+  function panTimeline(dms) {
+    const full = tlFull();
+    const cur = tvTo || tv;
+    if (!cur) return;
+    const span = cur.b - cur.a;
+    const a = Math.max(full.a, Math.min(full.b - span, cur.a + dms));
+    tvTo = { a, b: a + span };
   }
   function drawTimeline() {
     const g = tg;
@@ -721,6 +1280,8 @@
     const { a, b } = tlRange();
     const Xt = (v) => ((v - a) / (b - a)) * TW;
     const W = rep.timing.windows;
+    const span = b - a;
+    const zoomed = !!tv;
     const mid = TH / 2 + 4;
     const yOf = (off) => mid + (Math.max(-W.meh, Math.min(W.meh, off)) / W.meh) * (TH / 2 - 16);
     // sections
@@ -729,8 +1290,40 @@
       g.fillRect(Xt(s.start), 0, Xt(s.end) - Xt(s.start), TH);
     }
     for (const br of rep.proc.breaks || []) {
-      g.fillStyle = 'rgba(255,255,255,0.03)';
-      g.fillRect(Xt(br.start), 0, Xt(br.end) - Xt(br.start), TH);
+      const x0 = Xt(br.start);
+      const w = Xt(br.end) - x0;
+      g.fillStyle = 'rgba(120,200,255,0.07)';
+      g.fillRect(x0, 0, w, TH);
+      if (w > 34) {
+        g.fillStyle = 'rgba(160,215,255,0.55)';
+        g.font = '600 10px Segoe UI';
+        g.textAlign = 'center';
+        g.fillText('Break', x0 + w / 2, TH - 4);
+      }
+    }
+    // zoomed in: second grid + note bars with their judgement colour
+    if (zoomed) {
+      const step = span > 30000 ? 5000 : span > 8000 ? 1000 : span > 3000 ? 500 : 250;
+      g.font = '9px Segoe UI';
+      g.textAlign = 'left';
+      for (let v = Math.ceil(a / step) * step; v < b; v += step) {
+        const x = Xt(v);
+        g.fillStyle = 'rgba(255,255,255,0.05)';
+        g.fillRect(x, 0, 1, TH);
+        if (v % (step * 2) === 0) {
+          g.fillStyle = 'rgba(255,255,255,0.3)';
+          g.fillText(fmtS(v / rep.meta.rate), x + 3, TH - 4);
+        }
+      }
+      if (span < 25000) {
+        for (const o of rep.proc.objects) {
+          if (o.endTime < a || o.time > b) continue;
+          const x0 = Xt(o.time);
+          const x1 = Math.max(x0 + 3, Xt(o.endTime));
+          g.fillStyle = o.kind === 'spinner' ? 'rgba(255,255,255,0.25)' : o.kind === 'slider' ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.3)';
+          g.fillRect(x0, 13, x1 - x0, 5);
+        }
+      }
     }
     g.strokeStyle = '#2c3046';
     g.beginPath();
@@ -761,6 +1354,31 @@
     g.fillText('late', 4, TH - 14);
     g.fillStyle = COL.miss;
     g.fillText('Miss', TW - 30, 10);
+    // mistakes that N/P step through: small markers on top, the current one highlighted
+    for (const m of errors) {
+      const x = Xt(m.at);
+      if (x < -4 || x > TW + 4) continue;
+      const cur = walk && walk.m === m;
+      g.fillStyle = cur ? '#fff' : m.kind === 'miss' ? COL.miss : m.kind === 'break' ? COL.brk : m.kind === 'meh' ? COL.meh : m.kind === 'ok' ? COL.ok : COL.brk;
+      g.beginPath();
+      g.moveTo(x - (cur ? 5 : 3.5), 0);
+      g.lineTo(x + (cur ? 5 : 3.5), 0);
+      g.lineTo(x, cur ? 8 : 6);
+      g.fill();
+    }
+    // overview strip when zoomed
+    if (zoomed) {
+      const full = tlFull();
+      const fx = (v) => ((v - full.a) / (full.b - full.a)) * TW;
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      g.fillRect(0, TH - 3, TW, 3);
+      g.fillStyle = 'rgba(255,102,171,0.8)';
+      g.fillRect(fx(a), TH - 3, Math.max(3, fx(b) - fx(a)), 3);
+      g.fillStyle = 'rgba(255,255,255,0.45)';
+      g.font = '600 10px Segoe UI';
+      g.textAlign = 'right';
+      g.fillText(((full.b - full.a) / span).toFixed(1) + '× · double-click to reset', TW - 6, 22);
+    }
     // playhead
     g.fillStyle = '#fff';
     g.fillRect(Xt(t) - 1, 0, 2, TH);
@@ -772,50 +1390,104 @@
     t = a + ((ev.clientX - b.left) / b.width) * (e - a);
     stopAt = null;
     focus = null;
+    endWalk();
   }
   let dragging = false;
+  let panning = null;
   tc.addEventListener('mousedown', (ev) => {
+    if (ev.button === 1 || (ev.button === 0 && ev.altKey)) {
+      panning = { x: ev.clientX };
+      ev.preventDefault();
+      return;
+    }
+    if (ev.button !== 0) return;
     dragging = true;
     seekFromTimeline(ev);
   });
-  window.addEventListener('mousemove', (ev) => dragging && seekFromTimeline(ev));
-  window.addEventListener('mouseup', () => (dragging = false));
+  window.addEventListener('mousemove', (ev) => {
+    if (dragging) seekFromTimeline(ev);
+    else if (panning && rep) {
+      const { a, b } = tlRange();
+      panTimeline(((panning.x - ev.clientX) / tc.clientWidth) * (b - a));
+      panning.x = ev.clientX;
+    }
+  });
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    panning = null;
+  });
+  tc.addEventListener('wheel', (ev) => {
+    if (!rep) return;
+    ev.preventDefault();
+    const r = tc.getBoundingClientRect();
+    if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
+      const { a, b } = tlRange();
+      panTimeline(((ev.shiftKey ? ev.deltaY : ev.deltaX) / r.width) * (b - a));
+    } else zoomTimeline(Math.exp(ev.deltaY * 0.0018), (ev.clientX - r.left) / r.width);
+  }, { passive: false });
+  tc.addEventListener('dblclick', () => (tvTo = null));
 
   // ----------------------------------------------------------- controls
-  function setSpeed(s) {
+  function setSpeed(s, keepWalk) {
     speed = s;
+    if (!keepWalk && walk) walk.prevSpeed = s;
     for (const b of document.querySelectorAll('.sp')) b.classList.toggle('on', parseFloat(b.dataset.s) === s);
   }
   function jumpError(dir) {
     if (!rep || !errors.length) return;
     let target = null;
-    if (dir > 0) target = errors.find((v) => v > t + 950 * rep.meta.rate + 5);
-    else for (const v of errors) if (v < t + 900 * rep.meta.rate - 5) target = v;
-    if (target === null || target === undefined) return;
-    showMoment(target);
+    const cur = walk ? walk.m.t : t;
+    if (walk && errors.includes(walk.m)) {
+      const k = errors.indexOf(walk.m) + dir;
+      target = errors[k] || null;
+    } else if (dir > 0) target = errors.find((m) => m.t > cur + 5);
+    else for (const m of errors) if (m.t < cur - 5) target = m;
+    if (!target) {
+      UI.toast(dir > 0 ? 'No more mistakes after this one' : 'This is the first mistake');
+      return;
+    }
+    startWalk(target);
   }
-  $('bPlay').onclick = () => {
+  function togglePlay() {
+    if (walk && walk.phase !== 'lead') endWalk();
     playing = !playing;
     stopAt = null;
+    ensureAudio();
+  }
+  $('bPlay').onclick = togglePlay;
+  $('bBack').onclick = () => {
+    endWalk();
+    t -= 2000 * rep.meta.rate;
   };
-  $('bBack').onclick = () => (t -= 2000 * rep.meta.rate);
-  $('bFwd').onclick = () => (t += 2000 * rep.meta.rate);
+  $('bFwd').onclick = () => {
+    endWalk();
+    t += 2000 * rep.meta.rate;
+  };
   $('bPrev').onclick = () => jumpError(-1);
   $('bNext').onclick = () => jumpError(1);
   for (const b of document.querySelectorAll('.sp')) b.onclick = () => setSpeed(parseFloat(b.dataset.s));
   window.addEventListener('keydown', (ev) => {
     if (!rep || !RV.active() || ev.target.tagName === 'SELECT' || ev.target.tagName === 'INPUT') return;
     if (ev.code === 'Space') {
-      playing = !playing;
-      stopAt = null;
+      togglePlay();
       ev.preventDefault();
-    } else if (ev.code === 'ArrowLeft') t -= (ev.shiftKey ? 5000 : 1000) * rep.meta.rate;
-    else if (ev.code === 'ArrowRight') t += (ev.shiftKey ? 5000 : 1000) * rep.meta.rate;
+    } else if (ev.code === 'ArrowLeft') {
+      endWalk();
+      t -= (ev.shiftKey ? 5000 : 1000) * rep.meta.rate;
+    } else if (ev.code === 'ArrowRight') {
+      endWalk();
+      t += (ev.shiftKey ? 5000 : 1000) * rep.meta.rate;
+    } else if (ev.code === 'KeyM') {
+      opts.music = !opts.music;
+      saveOpts();
+      syncOptsUi();
+    } else if (ev.code === 'KeyR' && walk) startWalk(walk.m);
     else if (ev.code === 'KeyN') jumpError(1);
     else if (ev.code === 'KeyP') jumpError(-1);
     else if (ev.code === 'Digit1') setSpeed(0.25);
     else if (ev.code === 'Digit2') setSpeed(0.5);
-    else if (ev.code === 'Digit3') setSpeed(1);
+    else if (ev.code === 'Digit3') setSpeed(0.75);
+    else if (ev.code === 'Digit4') setSpeed(1);
   });
 
   // ---------------------------------------------------------------- loop
@@ -832,15 +1504,20 @@
         }
         if (t > rep.proc.lastTime + 1500) playing = false;
       }
-      const { a, b } = tlRange();
-      t = Math.max(a, Math.min(b, t));
+      if (walk) stepWalk(ts);
+      syncAudio();
+      const full = tlFull();
+      t = Math.max(full.a, Math.min(full.b, t));
+      playSounds();
+      prevT = t;
+      animateTimeline();
       drawViewer();
       drawTimeline();
       if (RV.shownPlaying !== playing) {
         RV.shownPlaying = playing;
         $('bPlay').innerHTML = UI.icon(playing ? 'pause' : 'play');
       }
-      $('time').textContent = fmtS(t / rep.meta.rate) + ' / ' + fmtS(rep.proc.lastTime / rep.meta.rate) + (speed !== 1 ? ' · ' + speed + '×' : '');
+      $('time').textContent = fmtS(t / rep.meta.rate) + ' / ' + fmtS(rep.proc.lastTime / rep.meta.rate);
     }
     requestAnimationFrame(loop);
   }
@@ -850,7 +1527,9 @@
   RV.resize = resize;
   RV.pause = () => {
     playing = false;
+    media.aud.pause();
   };
   $('bPlay').innerHTML = UI.icon('play');
+  wireOpts();
   requestAnimationFrame(loop);
 })();

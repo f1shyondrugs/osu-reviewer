@@ -11,10 +11,10 @@ and after every play it tells you what went wrong: overflick, timing, slider bre
 | | |
 |---|---|
 | **Live** | Circles, sliders, approach circles and combo numbers in sync with the music, the ideal path between objects with a ghost cursor, a timing bar and a Hidden preview. Available as a tab, as a separate window (e.g. second monitor) and as a click-through overlay that never takes focus from osu!. |
-| **Progress** | Is your timing (offset, unstable rate), aim (jump landing), accuracy, misses and slider breaks getting better? Every dot is a play, the line is the moving average; trend badges compare your last third of plays with the ones before. Fits on one screen. |
-| **Practice** | A training plan from your last 25 plays: your top 3 weaknesses with the evidence, drills, a button that opens your worst replay for it, and training maps around your level. The maps come from a public beatmap mirror and are analysed by the app itself (jump share, streams, sliders, OD/AR, length), so they really train that skill. One click downloads and imports a map into osu!. |
+| **Progress** | Is your timing (offset, unstable rate), aim (jump landing), accuracy, misses and slider breaks getting better? Every dot is a play, the line is the moving average. Hover a trend icon for before/after values and how much you improved; hover a dot for the play with its map banner. Fits on one screen. |
+| **Practice** | A training plan from your last 25 plays: your top 3 weaknesses with the evidence, drills, a button that opens your worst replay for it, and 8 training maps around your level per weakness. The maps come from a curated list (`app/data/practice-maps.json`) of community recommendations – osucatalog style lists, jump/stream/accuracy spreadsheets from r/osugame and the osu! forum, mappools sorted by skillset – and every difficulty is measured by the app's own map analysis (jump share, streams, sliders, OD/AR, length), so it really trains that skill. “Other maps” pages through the list; one click downloads and imports a map into osu!. |
 | **Maps → difficulty → replays** | Beatmap cards with cover, status and star-coloured difficulty dots. Click a map, pick a difficulty and see all attempts, progress charts for that difficulty and a heatmap of where you make mistakes across all attempts (click it to jump into the replay). |
-| **Replay analysis** | Opens automatically after every play (fails too): your biggest problems with clickable examples, a replay viewer with your cursor, clicks and the ideal path, and charts for overflick, timing and jump distance. |
+| **Replay analysis** | Opens automatically after every play (fails too): your biggest problems with clickable examples and charts for overflick, timing and jump distance. The replay viewer shows your cursor, clicks and the ideal path over the dimmed map background, with live accuracy, 300/100/50/miss counts, combo and max combo, breaks with their countdown and the map's countdown. **Mistake walkthrough** (N / P): plays the lead-up, rewinds to the exact moment and explains it – where you clicked vs. the circle, how early/late inside the hit windows, the cursor path before and after. Music plays in sync (for maps you selected in osu! while the reviewer was running), optionally with your clicks and perfect hitsounds; the timeline zooms smoothly with the mouse wheel. |
 | **Detection** | The current map comes automatically from [tosu](https://github.com/tosuapp/tosu). Mods such as HR, DT/NC, HT, EZ and MR are taken into account. |
 
 ### What the analysis detects
@@ -69,7 +69,7 @@ osu!lazer data is found automatically: `%APPDATA%\osu` (Windows), `~/.local/shar
 | `Ctrl+Alt+P` / `Ctrl+Alt+I` | Paths / Hidden preview |
 | `Ctrl+Alt+PageUp` / `PageDown` | Offset ±5 ms |
 
-In the reviewer: `Space` play/pause, `←`/`→` 1 s (Shift: 5 s), `N`/`P` next/previous mistake, `1`/`2`/`3` speed ¼×, ½×, 1×, `Esc` back, `S` live view settings.
+In the reviewer: `Space` play/pause, `←`/`→` 1 s (Shift: 5 s), `N`/`P` next/previous mistake (walkthrough), `R` replay the current mistake, `M` music on/off, `1`–`4` speed ¼×, ½×, ¾×, 1×, mouse wheel on the timeline to zoom (Shift/middle mouse to pan, double-click to reset), `Esc` back, `S` live view settings. Viewer options (sound, background dim, which mistakes, lead-up length …) are behind the sliders button next to the time.
 Replays (`.osr`) can also be dropped into the window.
 
 ## Notes
@@ -100,7 +100,8 @@ python3 test/make-fixture.py               # regenerate the test replay
 | `app/ui/charts.js`, `app/ui/util.js`, `app/ui/hub.css` | Charts, osu! colours (stars, ranks, mods), animations, styles |
 | `app/library.js` | Finds replays and maps, detects new replays |
 | `app/online.js` | Cover cache (`reviewer://`), map info, summary store |
-| `app/practice.js`, `app/ui/practice-ui.js` | Training-map finder (mirror search + own map analysis) and the Practice tab |
+| `app/practice.js`, `app/ui/practice-ui.js` | Training-map picker (curated list, mirror search as fallback) and the Practice tab |
+| `tools/build-practice-db.js`, `tools/practice-sources.json` | Rebuilds the curated training-map list from the recommendation sources (slow on purpose: max. 1 request/s per host) |
 
 ## Credits
 

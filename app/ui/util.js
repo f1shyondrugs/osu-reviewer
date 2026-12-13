@@ -86,7 +86,7 @@
       const s = 18 + ((h >> (i % 16)) % 40);
       tri += '<path d="M' + x + ' ' + (y + s) + 'L' + (x + s / 2) + ' ' + y + 'L' + (x + s) + ' ' + (y + s) + 'Z" fill="white" opacity="' + (0.04 + (i % 5) * 0.02) + '"/>';
     }
-    return '<svg class="gen" viewBox="0 0 400 140" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g' + h + '" x1="0" y1="0" x2="1" y2="1">' +
+    return '<svg class="gen" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 140" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g' + h + '" x1="0" y1="0" x2="1" y2="1">' +
       '<stop offset="0" stop-color="hsl(' + hue + ',55%,38%)"/><stop offset="1" stop-color="hsl(' + ((hue + 50) % 360) + ',60%,18%)"/></linearGradient></defs>' +
       '<rect width="400" height="140" fill="url(#g' + h + ')"/>' + tri + '</svg>';
   };

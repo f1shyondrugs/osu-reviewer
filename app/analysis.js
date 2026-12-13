@@ -397,6 +397,19 @@
     report.frames = F;
     report.presses = presses.map((p) => ({ t: p.t, x: p.x, y: p.y, bit: p.bit, use: p.use }));
     report.windows = win;
+    // every judgement in time order for live stats in the viewer: [time, kind, result]
+    // kind 0 = circle/slider head (result 0 great, 1 ok, 2 meh, 3 miss), 1 = slider tick/repeat, 2 = slider end,
+    // 3 = spinner (not simulated, counted as great); result for 1/2: 1 hit, 0 missed
+    const RES = { great: 0, ok: 1, meh: 2, miss: 3 };
+    const events = [];
+    for (const h of heads) {
+      const jt = h.result !== 'miss' && h.press ? h.press.t : h.t + win.meh;
+      events.push([jt, 0, RES[h.result] === undefined ? 3 : RES[h.result]]);
+      if (h.nested) for (const n of h.nested) events.push([n.t, n.kind === 'tail' ? 2 : 1, n.hit ? 1 : 0]);
+    }
+    for (const s of recs) if (s.kind === 'spinner') events.push([proc.objects[s.i].endTime, 3, 0]);
+    events.sort((a, b) => a[0] - b[0]);
+    report.events = events;
     return report;
   }
 
@@ -472,7 +485,7 @@
     const sliderEvents = [];
     for (const h of heads) {
       if (!h.nested) continue;
-      for (const n of h.nested) if (n.hit === false) sliderEvents.push({ obj: h.i, t: n.t, kind: n.kind, why: n.why, dist: n.dist });
+      for (const n of h.nested) if (n.hit === false) sliderEvents.push({ obj: h.i, t: n.t, kind: n.kind, why: n.why, dist: n.dist, x: n.x, y: n.y });
     }
     const breaks = sliderEvents.filter((e) => e.kind !== 'tail');
     const tailMiss = sliderEvents.filter((e) => e.kind === 'tail');
@@ -527,7 +540,7 @@
       meta: {
         title: c.map.title, artist: c.map.artist, diff: c.map.diffName, creator: c.map.creator, mods: c.mo.names, rate, od: c.mo.od,
         cs: c.proc.cs, ar: c.proc.ar, radius: r, player: c.rep.player, date: c.rep.timestamp, combo: c.rep.maxCombo,
-        acc: accuracy(check.lazer), objects: c.recs.length, duration: (c.proc.lastTime - c.proc.firstTime) / rate, keysUsed: c.keysUsed,
+        acc: lazerAccuracy(c.rep.lazer) || accuracy(check.lazer), objects: c.recs.length, duration: (c.proc.lastTime - c.proc.firstTime) / rate, keysUsed: c.keysUsed,
       },
       counts, timing, aim, misses: { n: misses.length, causes, aimDir: aimMissDir }, sliders, sections, check,
       objects: c.heads.map((h) => ({
@@ -542,6 +555,21 @@
     };
     report.tips = tips(report);
     return report;
+  }
+
+  // accuracy as osu!lazer shows it: base scores incl. slider ticks (30) and slider ends (150)
+  function lazerAccuracy(lz) {
+    const st = lz && lz.statistics;
+    const mx = lz && lz.maximum_statistics;
+    if (!st || !mx) return 0;
+    const B = { great: 300, ok: 100, meh: 50, large_tick_hit: 30, small_tick_hit: 10, slider_tail_hit: 150 };
+    let got = 0;
+    let max = 0;
+    for (const k in B) {
+      got += B[k] * (st[k] || 0);
+      max += B[k] * (mx[k] || 0);
+    }
+    return max ? got / max : 0;
   }
 
   function accuracy(s) {
@@ -735,7 +763,60 @@
     return out;
   }
 
+  // live stats at map time t (lazer rules): judgement counts, combo, max combo and accuracy.
+  // Accuracy uses lazer's base scores: great 300, ok 100, meh 50, slider tick/repeat 30, slider end 150.
+  function liveStats(rep, t) {
+    const ev = rep.events || [];
+    if (!rep._cum) {
+      const cum = [];
+      const c = { great: 0, ok: 0, meh: 0, miss: 0, tickHit: 0, tickMiss: 0, tailHit: 0, tailMiss: 0, combo: 0, maxCombo: 0, got: 0, max: 0 };
+      const BASE = [300, 100, 50, 0];
+      const NAME = ['great', 'ok', 'meh', 'miss'];
+      for (const e of ev) {
+        if (e[1] === 0 || e[1] === 3) {
+          const r = e[1] === 3 ? 0 : e[2];
+          c[NAME[r]]++;
+          c.got += BASE[r];
+          c.max += 300;
+          c.combo = r === 3 ? 0 : c.combo + 1;
+        } else if (e[1] === 1) {
+          c.max += 30;
+          if (e[2]) {
+            c.tickHit++;
+            c.got += 30;
+            c.combo++;
+          } else {
+            c.tickMiss++;
+            c.combo = 0;
+          }
+        } else {
+          c.max += 150;
+          if (e[2]) {
+            c.tailHit++;
+            c.got += 150;
+            c.combo++;
+          } else c.tailMiss++; // a missed slider end costs accuracy but no combo
+        }
+        if (c.combo > c.maxCombo) c.maxCombo = c.combo;
+        cum.push(Object.assign({ t: e[0] }, c));
+      }
+      rep._cum = cum;
+    }
+    const cum = rep._cum;
+    let lo = 0;
+    let hi = cum.length - 1;
+    if (!cum.length || cum[0].t > t) return { great: 0, ok: 0, meh: 0, miss: 0, tickHit: 0, tickMiss: 0, tailHit: 0, tailMiss: 0, combo: 0, maxCombo: 0, acc: 1, judged: 0, total: cum.length };
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (cum[m].t <= t) lo = m;
+      else hi = m - 1;
+    }
+    const s = cum[lo];
+    return Object.assign({}, s, { acc: s.max ? s.got / s.max : 1, judged: lo + 1, total: cum.length });
+  }
+
   exports.analyze = analyze;
+  exports.liveStats = liveStats;
   exports.hitWindows = hitWindows;
   exports.modOptions = modOptions;
   exports.fmtTime = fmtTime;

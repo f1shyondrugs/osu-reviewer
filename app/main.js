@@ -9,11 +9,11 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Library } = require('./library.js');
-const { Online, SummaryStore } = require('./online.js');
+const { Online, SummaryStore, MediaIndex, fileResponse } = require('./online.js');
 const { Practice } = require('./practice.js');
 
 // images for the analysis pages (covers / backgrounds) come through this scheme
-protocol.registerSchemesAsPrivileged([{ scheme: 'reviewer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'reviewer', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 // ------------------------------------------------------------------ args
 const ARGS = {};
@@ -460,6 +460,7 @@ function setAutoAnalysis(on) {
 let online = null;
 let summaries = null;
 let practice = null;
+let media = null;
 
 // keep a local copy of the background of every map you play (offline banner for unsubmitted maps)
 function captureBackground(md5) {
@@ -583,6 +584,7 @@ function onTosuMessage(text, recv) {
     lib.configure({ client: String(j.client || ''), songs: typeof f.songs === 'string' ? f.songs : '', game: typeof f.game === 'string' ? f.game : '' });
   }
   const sum = String(bmap.checksum || '');
+  if (sum && media) media.note(sum, j);
   if (sum && sum !== tosu.bgSum) {
     tosu.bgSum = sum;
     captureBackground(sum);
@@ -781,6 +783,7 @@ if (!app.requestSingleInstanceLock()) {
     autoAnalysis: settings.autoAnalysis !== false, onlineInfo: settings.onlineInfo !== false, hotkey: settings.hotkeys.analysis,
     testTip: ARGS['ana-tip'] !== undefined ? parseInt(ARGS['ana-tip'], 10) || 0 : null, // test hook: auto-play an example
     tour: !!ARGS['ana-tour'], // test hook: visit all views
+    testOpts: !!ARGS['ana-opts'], // test hook: open the viewer settings
   }));
   ipcMain.on('ana:stats', (_e, o) => {
     if (o && typeof o === 'object') log('ana-stats', o);
@@ -848,11 +851,18 @@ if (!app.requestSingleInstanceLock()) {
     lib.configure({});
     online = new Online({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     summaries = new SummaryStore(path.join(app.getPath('userData'), 'summaries.json'));
+    media = new MediaIndex(path.join(app.getPath('userData'), 'media.json'));
     practice = new Practice({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     protocol.handle('reviewer', async (req) => {
       try {
         const u = new URL(req.url);
         const seg = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+        if (u.hostname === 'media') {
+          // music / background of a map: reviewer://media/<md5>/audio|bg
+          const file = media && /^[0-9a-f]{32}$/.test(seg[0] || '') ? media.get(seg[0], seg[1] === 'bg' ? 'bg' : 'audio') : null;
+          if (!file) return new Response('', { status: 404 });
+          return fileResponse(file, req.headers.get('range'));
+        }
         let buf = null;
         let type = 'image/jpeg';
         if (u.hostname === 'cover') buf = await online.cover(seg[0], seg[1] || 'cover');

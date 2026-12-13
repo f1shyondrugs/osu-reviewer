@@ -1,7 +1,8 @@
 // Main process: finds training maps for the Practice tab.
-// Candidates come from a public beatmap mirror (catboy.best, keyword search); every candidate's .osu
-// file is analysed locally (jumps, streams, sliders, OD/AR, length) so the picks match the skill that
-// needs training – not just the title. Everything is cached in <userData>/practice.
+// Primary source: data/practice-maps.json – a curated list of community-recommended training maps
+// (osucatalog style lists, r/osugame + osu! forum spreadsheets), every difficulty measured with the
+// features() below (built by tools/build-practice-db.js). If the list has too few fits for a window,
+// candidates from a mirror keyword search fill up. Everything is cached in <userData>/practice.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +11,25 @@ const P = require('./parser.js');
 
 const UA = 'osu-reviewer (https://github.com/f1shyondrugs/osu-reviewer)';
 const MIRROR = 'https://catboy.best';
+const DL_MIRRORS = ['https://catboy.best/d/', 'https://osu.direct/api/d/'];
 const DAY = 24 * 3600 * 1000;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+// how well a curated difficulty trains each category (f = compact features from practice-maps.json);
+// ok() is a hard requirement, fit() ranks inside the category (0..1)
+const FIT = {
+  jumps: { ok: (f) => f.j >= 0.22, fit: (f) => 0.65 * clamp01(f.j / 0.55) + 0.35 * clamp01((f.jd - 2.5) / 3.5), key: (f) => 'jumps ' + Math.round(f.j * 100) + '%' },
+  streams: { ok: (f) => f.sr + 0.6 * f.bu >= 0.12 && f.mr >= 5, fit: (f) => 0.7 * clamp01((f.sr + 0.6 * f.bu) / 0.4) + 0.3 * clamp01((f.mr - 4) / 16), key: (f) => 'streams ' + Math.round(f.sr * 100) + '% · longest ' + f.mr },
+  stamina: { ok: (f) => f.sr >= 0.15 && f.ln >= 120, fit: (f) => 0.6 * clamp01(f.sr / 0.45) + 0.4 * clamp01((f.ln - 100) / 200), key: (f) => 'streams ' + Math.round(f.sr * 100) + '% · ' + Math.floor(f.ln / 60) + ':' + String(f.ln % 60).padStart(2, '0') },
+  accuracy: { ok: (f) => f.od >= 7 && f.j <= 0.45 && f.sr <= 0.3 && f.sl <= 0.55, fit: (f) => 0.55 * clamp01((f.od - 6.5) / 3) + 0.25 * (1 - f.sl) + 0.2 * clamp01(f.dn / 4), key: (f) => 'OD ' + f.od + ' · circles ' + Math.round((1 - f.sl) * 100) + '%' },
+  reading: { ok: (f) => f.ar <= 8.5 && f.dn >= 2, fit: (f) => 0.6 * clamp01((9.3 - f.ar) / 2.5) + 0.4 * clamp01((f.dn - 1.5) / 3), key: (f) => 'AR ' + f.ar + ' · ' + f.dn.toFixed(1) + ' notes/s' },
+  sliders: { ok: (f) => f.sl >= 0.45, fit: (f) => 0.5 * clamp01((f.sl - 0.35) / 0.4) + 0.5 * clamp01(f.sc / 0.6), key: (f) => 'sliders ' + Math.round(f.sl * 100) + '% · tricky ' + Math.round(f.sc * 100) + '%' },
+};
+const SRC_NAME = {
+  osucatalog: 'osucatalog style list', reddit: 'r/osugame recommendation', 'sheet-jumps': 'community jump sheet', 'sheet-singletap': 'community single-tap sheet',
+  'sheet-shortstreams': 'community short-stream sheet', 'sheet-streams': 'community stream sheet', 'sheet-acc-bursts': 'community acc & burst sheet',
+  'sheet-bursts': 'community burst sheet', 'sheet-mixed': 'community map sheet', 'sheet-skillset': 'tournament maps by skillset',
+};
 
 // what to search for and how to score a map for each training category
 const CATS = {
@@ -33,7 +52,10 @@ function features(text) {
   const beat = tp ? tp.beatLength : 500;
   let jumps = 0;
   let velSum = 0;
+  let distSum = 0;
   let streamNotes = 0;
+  let burstNotes = 0;
+  let maxRun = 1;
   let run = 1;
   for (let i = 1; i < o.length; i++) {
     const a = o[i - 1];
@@ -43,15 +65,20 @@ function features(text) {
     if (d >= 2.5 * r && gap > 60 && gap < 400) {
       jumps++;
       velSum += d / gap;
+      distSum += d / r;
     }
     const isStream = a.kind === 'circle' && b.kind === 'circle' && b.time - a.time <= Math.min(140, beat / 3.5) && d < 2.2 * r;
     if (isStream) run++;
     else {
       if (run >= 5) streamNotes += run;
+      else if (run >= 3) burstNotes += run;
+      maxRun = Math.max(maxRun, run);
       run = 1;
     }
   }
   if (run >= 5) streamNotes += run;
+  else if (run >= 3) burstNotes += run;
+  maxRun = Math.max(maxRun, run);
   const sliders = o.filter((x) => x.kind === 'slider');
   const complex = sliders.filter((s) => s.spans > 1 || (s.path && s.path.length > 4 * r)).length;
   const length = (bm.lastTime - bm.firstTime) / 1000;
@@ -59,6 +86,7 @@ function features(text) {
     jumpShare: jumps / o.length, jumpVel: jumps ? velSum / jumps : 0, streamShare: streamNotes / o.length,
     sliderShare: sliders.length / o.length, sliderComplex: sliders.length ? complex / sliders.length : 0,
     od: map.od, ar: map.ar, cs: map.cs, length, density: o.length / Math.max(1, length), bpm: Math.round(60000 / beat), objects: o.length,
+    burstShare: burstNotes / o.length, maxRun, jumpDist: jumps ? distSum / jumps : 0,
   };
 }
 
@@ -71,6 +99,12 @@ class Practice {
     fs.mkdirSync(path.join(this.dir, 'osu'), { recursive: true });
     fs.mkdirSync(path.join(this.dir, 'search'), { recursive: true });
     this.featFile = path.join(this.dir, 'features.json');
+    this.db = null;
+    try {
+      this.db = JSON.parse(fs.readFileSync(opts.dbFile || path.join(__dirname, 'data', 'practice-maps.json'), 'utf8'));
+    } catch (e) {
+      this.db = { meta: {}, maps: [] };
+    }
     try {
       this.feat = JSON.parse(fs.readFileSync(this.featFile, 'utf8'));
     } catch (e) {
@@ -130,11 +164,68 @@ class Practice {
     return f;
   }
 
+  // curated picks for one category + star window (works offline)
+  fromList(c, played, installed) {
+    const def = FIT[c.id];
+    if (!def) return [];
+    const mid = (c.lo + c.hi) / 2;
+    const half = Math.max(0.2, (c.hi - c.lo) / 2);
+    const cands = [];
+    for (const m of this.db.maps || []) {
+      if (m.st < c.lo || m.st > c.hi || played.has(m.md5) || !def.ok(m.f)) continue;
+      const fit = def.fit(m.f);
+      const named = m.cat.includes(c.id) ? 0.12 : 0;
+      const pop = 0.08 * clamp01(Math.log10(1 + m.pl) / 7);
+      const near = 0.1 * (1 - Math.min(1, Math.abs(m.st - mid) / half));
+      cands.push({ m, score: fit + named + pop + near + (m.named ? 0.04 : 0) });
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const seenSet = new Set();
+    const seenSong = new Set();
+    const out = [];
+    for (const { m, score } of cands) {
+      const song = (m.a + '|' + m.t).toLowerCase().replace(/\s*[([].*?[)\]]\s*/g, '').trim();
+      if (seenSet.has(m.s) || seenSong.has(song)) continue;
+      seenSet.add(m.s);
+      seenSong.add(song);
+      out.push({
+        setId: m.s, beatmapId: m.b, md5: m.md5, title: m.t, artist: m.a, creator: m.c, version: m.v, stars: m.st, plays: m.pl, length: m.len,
+        installed: installed.has(m.md5), fit: Math.round(Math.min(1, score) * 100) / 100, key: def.key(m.f), why: m.src.map((x) => SRC_NAME[x] || x),
+        feat: { jumpShare: m.f.j, streamShare: m.f.sr, sliderShare: m.f.sl, ar: m.f.ar, od: m.f.od, cs: m.f.cs, bpm: m.f.bpm, length: m.f.ln, density: m.f.dn, maxRun: m.f.mr },
+        curated: true,
+      });
+      if (out.length >= (c.n || 8) * (1 + (c.offset || 0))) break;
+    }
+    // "other maps": the next page of picks, wrapping around at the end
+    const n = c.n || 8;
+    const page = out.slice((c.offset || 0) * n, (c.offset || 0) * n + n);
+    return page.length ? page : out.slice(0, n);
+  }
+
   // req: { cats: [{ id, lo, hi, n }], played: [md5], installed: [md5] }
   async build(req) {
-    if (!this.enabled()) return { ok: false, error: 'offline' };
     const played = new Set(req.played || []);
     const installed = new Set(req.installed || []);
+    const out = {};
+    const short = [];
+    for (const c of req.cats || []) {
+      out[c.id] = this.fromList({ id: c.id, lo: +c.lo, hi: +c.hi, n: c.n || 8, offset: Math.max(0, Math.min(50, c.offset | 0)) }, played, installed);
+      if (out[c.id].length < (c.n || 8)) short.push(c);
+    }
+    // fill up from the mirror only when the curated list has too few fits
+    if (!short.length || !this.enabled()) return { ok: true, cats: out, list: this.db.meta || {} };
+    const extra = await this.searchMirror(Object.assign({}, req, { cats: short }), played, installed).catch(() => ({}));
+    for (const c of short) {
+      const have = new Set(out[c.id].map((m) => m.setId));
+      for (const m of extra[c.id] || []) {
+        if (out[c.id].length >= (c.n || 8)) break;
+        if (!have.has(m.setId)) out[c.id].push(Object.assign(m, { key: '', why: ['mirror search'] }));
+      }
+    }
+    return { ok: true, cats: out, list: this.db.meta || {} };
+  }
+
+  async searchMirror(req, played, installed) {
     const out = {};
     for (const c of req.cats || []) {
       const def = CATS[c.id];
@@ -200,7 +291,7 @@ class Practice {
     } catch (e) {
       /* ignore */
     }
-    return { ok: true, cats: out };
+    return out;
   }
 
   // download the .osz from the mirror and hand it to osu! (file association imports it)
@@ -208,14 +299,23 @@ class Practice {
     if (!/^\d{1,9}$/.test(String(setId))) return null;
     const file = path.join(this.dir, setId + '.osz');
     if (!fs.existsSync(file)) {
-      const res = await this.fetch(MIRROR + '/d/' + setId, { headers: { 'User-Agent': UA } });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length < 1000 || buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error('not an .osz');
-      fs.writeFileSync(file, buf);
+      let last = null;
+      for (const base of DL_MIRRORS) {
+        try {
+          const res = await this.fetch(base + setId, { headers: { 'User-Agent': UA } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length < 1000 || buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error('not an .osz');
+          fs.writeFileSync(file, buf);
+          return file;
+        } catch (e) {
+          last = e;
+        }
+      }
+      throw last || new Error('download failed');
     }
     return file;
   }
 }
 
-module.exports = { Practice, features, CATS };
+module.exports = { Practice, features, CATS, FIT };

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: reviewer:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: reviewer:; media-src reviewer:">
 <title>osu! Reviewer</title>
 <link rel="stylesheet" href="ui/hub.css">
 </head>
@@ -41,15 +41,44 @@
           <section id="viewerBox">
             <canvas id="viewer"></canvas>
             <div class="controls">
-              <button class="btn" id="bPrev" title="Previous mistake (P)"><span data-ic="skip-back"></span> Mistake</button>
+              <button class="btn" id="bPrev" title="Previous mistake (P)"><span data-ic="skip-back"></span></button>
               <button class="btn" id="bBack" title="2 s back (←)"><span data-ic="rewind"></span></button>
               <button class="btn playBtn" id="bPlay" title="Play/pause (space)"></button>
               <button class="btn" id="bFwd" title="2 s forward (→)"><span data-ic="fast-forward"></span></button>
-              <button class="btn" id="bNext" title="Next mistake (N)">Mistake <span data-ic="skip-forward"></span></button>
-              <button class="btn sp" data-s="0.25">¼×</button><button class="btn sp" data-s="0.5">½×</button><button class="btn sp on" data-s="1">1×</button>
-              <label><input type="checkbox" class="sw" id="optIdeal" checked> Ideal path</label>
-              <label><input type="checkbox" class="sw" id="optTrail" checked> Cursor trail</label>
+              <button class="btn" id="bNext" title="Next mistake (N) – plays the lead-up, then rewinds to the mistake"><span data-ic="skip-forward"></span></button>
+              <span class="mNav" title="Mistakes you step through with N / P (choose which in the settings)">Mistake <b id="mIdx">–</b>/<span id="mCnt">0</span></span>
+              <span class="seg"><button class="btn sp" data-s="0.25">¼×</button><button class="btn sp" data-s="0.5">½×</button><button class="btn sp" data-s="0.75">¾×</button><button class="btn sp on" data-s="1">1×</button></span>
               <span class="time num" id="time">0:00</span>
+              <button class="iconBtn" id="bSound" title="Music (M)"></button>
+              <button class="iconBtn" id="bOpts" title="Viewer settings"><span data-ic="sliders-horizontal"></span></button>
+            </div>
+            <div class="rvOpts hidden" id="rvOpts">
+              <div class="og">
+                <h4><span data-ic="music"></span>Sound</h4>
+                <label>Music<input type="checkbox" class="sw" data-o="music"></label>
+                <label class="sub" data-dep="music">Volume<input type="range" min="0" max="1" step="0.05" data-o="vol"></label>
+                <label>Your clicks<input type="checkbox" class="sw" data-o="clicks"></label>
+                <label>Perfect hitsounds<input type="checkbox" class="sw" data-o="hits"></label>
+                <label class="sub">Click volume<input type="range" min="0" max="1" step="0.05" data-o="clickVol"></label>
+                <p class="hint" id="rvMediaHint"></p>
+              </div>
+              <div class="og">
+                <h4><span data-ic="eye"></span>Show</h4>
+                <label>Background<input type="checkbox" class="sw" data-o="bg"></label>
+                <label class="sub" data-dep="bg">Dim<input type="range" min="0.3" max="0.95" step="0.05" data-o="dim"></label>
+                <label>Live stats<input type="checkbox" class="sw" data-o="hud"></label>
+                <label>Ideal path<input type="checkbox" class="sw" data-o="ideal"></label>
+                <label>Cursor trail<input type="checkbox" class="sw" data-o="trail"></label>
+                <p class="hint">Video &amp; storyboard: osu!lazer does not expose them yet.</p>
+              </div>
+              <div class="og">
+                <h4><span data-ic="crosshair"></span>Mistakes</h4>
+                <label>Step through<select data-o="level"><option value="miss">Misses &amp; breaks</option><option value="meh">+ 50s &amp; slider ends</option><option value="all">+ 100s</option></select></label>
+                <label>Lead-up<input type="range" min="0.5" max="3" step="0.25" data-o="lead"></label>
+                <label>Lead-up speed<select data-o="wSpeed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="0.75">¾×</option><option value="1">1×</option></select></label>
+                <label>Rewind to the mistake<input type="checkbox" class="sw" data-o="rewind"></label>
+                <label>Auto-continue<input type="checkbox" class="sw" data-o="auto"></label>
+              </div>
             </div>
             <canvas id="timeline"></canvas>
           </section>

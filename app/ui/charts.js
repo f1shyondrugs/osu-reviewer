@@ -17,21 +17,37 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { g, w, h };
   }
+  // one shared tooltip; "rich" tooltips (with a banner) get their own frame without padding
   function showTip(html, x, y) {
     if (!tip) {
-      tip = document.createElement('div');
-      tip.className = 'tooltip';
-      document.body.appendChild(tip);
+      tip = document.querySelector('.tooltip') || document.createElement('div');
+      if (!tip.isConnected) document.body.appendChild(tip);
     }
-    tip.innerHTML = html;
+    if (tip._html !== html) {
+      tip.innerHTML = html;
+      tip._html = html;
+    }
+    tip.className = 'tooltip' + (html.indexOf('tt-banner') >= 0 || html.indexOf('tt-rich') >= 0 ? ' rich' : '');
     tip.style.opacity = '1';
     const r = tip.getBoundingClientRect();
-    tip.style.left = Math.min(window.innerWidth - r.width - 10, x + 14) + 'px';
-    tip.style.top = Math.max(8, y - r.height - 12) + 'px';
+    let left = x + 16;
+    if (left + r.width > window.innerWidth - 10) left = x - r.width - 16;
+    let top = y - r.height - 14;
+    if (top < 8) top = y + 18;
+    tip.style.left = Math.max(8, left) + 'px';
+    tip.style.top = Math.min(window.innerHeight - r.height - 8, top) + 'px';
   }
   function hideTip() {
     if (tip) tip.style.opacity = '0';
   }
+  C.showTip = showTip;
+  C.hideTip = hideTip;
+  // hover tooltips for any element: C.bindTip(el, () => html)
+  C.bindTip = (el, make) => {
+    el.addEventListener('mouseenter', (e) => showTip(make(), e.clientX, e.clientY));
+    el.addEventListener('mousemove', (e) => showTip(make(), e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hideTip);
+  };
   function rolling(vals, k) {
     const out = [];
     for (let i = 0; i < vals.length; i++) {
@@ -80,7 +96,8 @@
           draw(cv, 1);
         }
         const p = c.points[best];
-        if (p) showTip((c.tooltip ? c.tooltip(p) : U.esc(p.label || '')) + '<div class="mut">' + U.esc(c.fmt ? c.fmt(p.y) : p.y) + '</div>', e.clientX, e.clientY);
+        const val = c.fmt ? c.fmt(p.y) : String(p.y);
+        if (p) showTip(c.tooltip ? c.tooltip(p, val) : U.esc(p.label || '') + '<div class="mut">' + U.esc(val) + '</div>', e.clientX, e.clientY);
       });
       cv.addEventListener('mouseleave', () => {
         cv._hover = -1;

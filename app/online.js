@@ -188,4 +188,98 @@ class SummaryStore {
   }
 }
 
-module.exports = { Online, SummaryStore, KINDS };
+// Where the music and background of each map live (learned from tosu whenever a map is selected in osu!).
+// For osu!lazer these are files in the hashed files store; nothing is copied, only paths are remembered.
+class MediaIndex {
+  constructor(file) {
+    this.file = file;
+    this.m = {};
+    try {
+      this.m = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
+    } catch (e) {
+      this.m = {};
+    }
+    this.timer = null;
+  }
+  // j: tosu /json/v2 message
+  note(md5, j) {
+    if (!/^[0-9a-f]{32}$/.test(md5) || !j) return;
+    const f = j.files || {};
+    const d = j.directPath || {};
+    const fo = j.folders || {};
+    const songs = typeof fo.songs === 'string' ? fo.songs : '';
+    const sub = typeof fo.beatmap === 'string' ? fo.beatmap : '';
+    const resolve = (direct, rel) => {
+      const p = typeof direct === 'string' && direct ? direct : typeof rel === 'string' ? rel : '';
+      if (!p) return '';
+      if (path.isAbsolute(p)) return p;
+      return songs ? path.join(songs, sub, p) : '';
+    };
+    const e = { audio: resolve(d.beatmapAudio, f.audio), bg: resolve(d.beatmapBackground, f.background) };
+    const old = this.m[md5];
+    if (old && old.audio === e.audio && old.bg === e.bg) return;
+    this.m[md5] = e;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      try {
+        fs.writeFileSync(this.file, JSON.stringify(this.m));
+      } catch (err) {
+        /* ignore */
+      }
+    }, 2000);
+  }
+  get(md5, kind) {
+    const e = this.m[md5];
+    const p = e && e[kind];
+    try {
+      return p && fs.statSync(p).isFile() ? p : null;
+    } catch (err) {
+      return null;
+    }
+  }
+}
+
+// content type from the first bytes (lazer's stored files have no extension)
+function sniff(buf) {
+  const h = buf.subarray(0, 12);
+  if (h[0] === 0xff && h[1] === 0xd8) return 'image/jpeg';
+  if (h[0] === 0x89 && h[1] === 0x50) return 'image/png';
+  if (h.toString('latin1', 0, 4) === 'OggS') return 'audio/ogg';
+  if (h.toString('latin1', 0, 4) === 'RIFF') return h.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : 'audio/wav';
+  if (h.toString('latin1', 0, 3) === 'ID3' || (h[0] === 0xff && (h[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
+  if (h.toString('latin1', 4, 8) === 'ftyp') return 'audio/mp4';
+  if (h.toString('latin1', 0, 4) === 'fLaC') return 'audio/flac';
+  return 'application/octet-stream';
+}
+
+// serve a file with HTTP range support (needed for seeking in <audio>)
+function fileResponse(file, rangeHeader) {
+  const size = fs.statSync(file).size;
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(Math.min(12, size));
+    fs.readSync(fd, head, 0, head.length, 0);
+    const type = sniff(head);
+    let a = 0;
+    let b = size - 1;
+    let partial = false;
+    const m = /bytes=(\d*)-(\d*)/.exec(rangeHeader || '');
+    if (m && (m[1] || m[2])) {
+      partial = true;
+      if (m[1]) {
+        a = +m[1];
+        if (m[2]) b = Math.min(size - 1, +m[2]);
+      } else a = Math.max(0, size - +m[2]);
+      if (a > b || a >= size) return new Response('', { status: 416, headers: { 'content-range': 'bytes */' + size } });
+    }
+    const buf = Buffer.alloc(b - a + 1);
+    fs.readSync(fd, buf, 0, buf.length, a);
+    const headers = { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(buf.length), 'cache-control': 'no-cache' };
+    if (partial) headers['content-range'] = 'bytes ' + a + '-' + b + '/' + size;
+    return new Response(buf, { status: partial ? 206 : 200, headers });
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+module.exports = { Online, SummaryStore, MediaIndex, fileResponse, KINDS };
