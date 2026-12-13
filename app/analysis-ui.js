@@ -933,7 +933,11 @@
   media.aud.oncanplay = () => (media.audOk = true);
   media.aud.onerror = () => {
     media.audOk = false;
-    if (media.md5) media.hint = 'music: select this map once in osu! (song select) – the reviewer picks it up';
+    if (!media.md5) return;
+    // the music files are only known through the live view
+    media.hint = document.getElementById('ptraceHelp')
+      ? 'music: allow the live view first (Live tab), then select this map once in osu!'
+      : 'music: select this map once in osu! (song select) – the reviewer picks it up';
     syncOptsUi();
   };
   media.bg.onload = () => (media.bgOk = true);
