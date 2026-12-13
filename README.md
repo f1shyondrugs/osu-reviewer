@@ -90,7 +90,7 @@ As a tab, on a second monitor, or as a click-through overlay. Great for learning
 
 ### Discord status
 
-Optional: your Discord profile shows the map you play or analyse (map cover, stars, accuracy, combo)
+Optional: your Discord profile shows the map you play or analyse (map cover, stars, accuracy, combo), with your grade (SS, S, A … F) as the small icon – hover it for accuracy, combo, 300/100/50/miss and pp,
 with a **Get osu! Reviewer** button. Turn it off in the settings (gear icon).
 
 ## Keys

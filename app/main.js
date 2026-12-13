@@ -618,6 +618,13 @@ function onTosuMessage(text, recv) {
     stars: bmap.stats && bmap.stats.stars ? +bmap.stats.stars.total || 0 : 0, acc: typeof pl.accuracy === 'number' ? pl.accuracy : null,
     combo: pl.combo ? pl.combo.current || 0 : 0, miss: pl.hits ? +pl.hits['0'] || 0 : 0, live, last: bmap.time.lastObject || 0,
     rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1, mods: String(m.name || '') === 'NM' ? '' : String(m.name || ''), failed: !!pl.failed,
+    rank: pl.rank ? String(pl.rank.current || '') : '', maxCombo: pl.combo ? pl.combo.max || 0 : 0, pp: pl.pp ? +pl.pp.current || 0 : 0,
+    hits: pl.hits ? [+pl.hits['300'] || 0, +pl.hits['100'] || 0, +pl.hits['50'] || 0, +pl.hits['0'] || 0] : null,
+    result: j.resultsScreen && j.resultsScreen.rank ? {
+      rank: String(j.resultsScreen.rank), acc: +j.resultsScreen.accuracy || 0, maxCombo: +j.resultsScreen.maxCombo || 0,
+      hits: j.resultsScreen.hits ? [+j.resultsScreen.hits['300'] || 0, +j.resultsScreen.hits['100'] || 0, +j.resultsScreen.hits['50'] || 0, +j.resultsScreen.hits['0'] || 0] : null,
+      pp: j.resultsScreen.pp ? +j.resultsScreen.pp.current || 0 : 0,
+    } : null,
   };
   updatePresence();
   tosu.last = {
@@ -640,6 +647,20 @@ function onTosuMessage(text, recv) {
 let discord = null;
 let hubPresence = null; // what the reviewer shows: { view, title, diff, acc, miss, setId, plays, avgAcc }
 const clip = (s, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+// grade badge for the small Discord image (hosted on the website); tosu/lazer use X/XH for SS, SH for silver S
+const GRADE_KEY = { X: 'x', SS: 'x', XH: 'xh', SSH: 'xh', S: 's', SH: 'sh', A: 'a', B: 'b', C: 'c', D: 'd', F: 'f' };
+const GRADE_NAME = { x: 'SS', xh: 'Silver SS', s: 'S', sh: 'Silver S', a: 'A', b: 'B', c: 'C', d: 'D', f: 'F' };
+// small image + hover text: the grade with the details of the play, or the logo when there is no grade
+function gradeAssets(rank, info) {
+  const k = GRADE_KEY[String(rank || '').toUpperCase()];
+  if (!k) return { small_image: SITE_URL + '/icon.png', small_text: 'osu! Reviewer' };
+  const bits = [GRADE_NAME[k]];
+  if (typeof info.acc === 'number') bits.push(info.acc.toFixed(2) + '%');
+  if (info.combo) bits.push(info.combo + 'x' + (info.maxCombo ? '/' + info.maxCombo : ''));
+  if (info.hits) bits.push('300 ' + info.hits[0] + ' · 100 ' + info.hits[1] + ' · 50 ' + info.hits[2] + ' · miss ' + info.hits[3]);
+  if (info.pp) bits.push(Math.round(info.pp) + 'pp');
+  return { small_image: SITE_URL + '/grades/' + k + '.png', small_text: clip(bits.join(' · '), 127) };
+}
 function presenceActivity() {
   const icon = SITE_URL + '/icon.png';
   const cover = (sid) => (sid > 0 ? 'https://assets.ppy.sh/beatmaps/' + sid + '/covers/list@2x.jpg' : icon);
@@ -654,7 +675,8 @@ function presenceActivity() {
     bits.push(p.combo + 'x');
     if (p.miss) bits.push(p.miss + ' miss');
     const left = Math.max(0, (p.last - p.live) / p.rate);
-    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer – live view' }, buttons };
+    const g = gradeAssets(p.failed ? 'F' : p.rank, { acc: p.acc, combo: p.maxCombo, hits: p.hits, pp: p.pp });
+    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons };
     if (left > 0 && !p.failed) act.timestamps = { end: Math.round((Date.now() + left) / 5000) * 5000 };
     return act;
   }
@@ -666,7 +688,8 @@ function presenceActivity() {
       if (typeof h.acc === 'number') bits.push((h.acc * 100).toFixed(2) + '%');
       if (typeof h.miss === 'number') bits.push(h.miss + ' miss');
       if (h.combo) bits.push(h.combo + 'x');
-      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: { large_image: cover(h.setId), large_text: clip(h.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons };
+      const g = gradeAssets(h.rank, { acc: typeof h.acc === 'number' ? h.acc * 100 : null, combo: h.combo, maxCombo: h.maxCombo, hits: h.hits });
+      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: Object.assign({ large_image: cover(h.setId), large_text: clip(h.title) }, g), buttons };
     }
     const names = { progress: 'Checking their progress', practice: 'Planning practice', maps: 'Browsing maps', map: 'Looking at a map', replays: 'Browsing replays', live: 'Watching the live view' };
     const stats = [];
@@ -677,6 +700,14 @@ function presenceActivity() {
       ? { large_image: cover(h.setId), large_text: clip(h.title || 'osu! Reviewer'), small_image: icon, small_text: 'osu! Reviewer' }
       : { large_image: icon, large_text: 'osu! Reviewer' };
     return { type: 0, details: names[h.view] || 'Reviewing plays', state: clip(stats.join(' · ') || 'osu! replay analysis'), assets, buttons };
+  }
+  if (p && p.title && p.state === 'resultScreen' && p.result) {
+    const r = p.result;
+    const bits = [r.acc.toFixed(2) + '%', r.maxCombo + 'x'];
+    if (r.hits) bits.push(r.hits[3] + ' miss');
+    if (r.pp) bits.push(Math.round(r.pp) + 'pp');
+    const g = gradeAssets(r.rank, { acc: r.acc, combo: r.maxCombo, hits: r.hits, pp: r.pp });
+    return { type: 0, details: clip('Result: ' + map(p)), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons };
   }
   if (p && p.title) {
     const where = p.state === 'selectPlay' ? 'Choosing a map' : p.state === 'resultScreen' ? 'Looking at results' : 'In osu!';
@@ -939,6 +970,8 @@ if (!app.requestSingleInstanceLock()) {
     hubPresence = {
       view: String(p.view || ''), title: String(p.title || '').slice(0, 200), diff: String(p.diff || '').slice(0, 120), setId: +p.setId || 0,
       acc: typeof p.acc === 'number' ? p.acc : null, miss: typeof p.miss === 'number' ? p.miss : null, combo: +p.combo || 0,
+      rank: typeof p.rank === 'string' ? p.rank.slice(0, 3) : '', maxCombo: +p.maxCombo || 0,
+      hits: Array.isArray(p.hits) && p.hits.length === 4 ? p.hits.map((v) => +v || 0) : null,
       plays: +p.plays || 0, avgAcc: typeof p.avgAcc === 'number' ? p.avgAcc : null,
     };
     updatePresence();
