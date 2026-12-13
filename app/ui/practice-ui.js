@@ -8,7 +8,7 @@
   const esc = U.esc;
   const $ = (id) => document.getElementById(id);
   let maps = null; // { key, cats }
-  let round = 0; // "Other maps" pages through the list
+  const LONG = 200; // every fitting map of the list, not a page of picks
   let loading = false;
   let error = '';
 
@@ -126,18 +126,11 @@
     const pr = profile(ctx);
     const tabs = '<div class="ptabs">' + [['you', 'For you'], ['general', 'General']].map(([id, label]) =>
       '<button class="chip' + (tab === id ? ' on' : '') + '" data-ptab="' + id + '">' + label + '</button>').join('') + '</div>';
-    const head = (sub) => '<div class="phead"><h1>Practice</h1>' + tabs + '<span class="sub">' + sub + '</span><span class="sp"></span>' +
-      '<button class="btn" id="prRefresh" title="Show the next training maps from the list">' + U.icon('refresh-cw') + 'Other maps</button></div>';
+    const head = (sub) => '<div class="phead"><h1>Practice</h1>' + tabs + '<span class="sub">' + sub + '</span></div>';
     const wire = () => {
       for (const b of el.querySelectorAll('[data-ptab]')) b.onclick = () => {
         tab = b.dataset.ptab;
         keep('tab', tab);
-        render(ctx);
-      };
-      $('prRefresh').onclick = () => {
-        round++;
-        maps = null;
-        error = '';
         render(ctx);
       };
     };
@@ -193,7 +186,7 @@
     if (!api || !api.practiceMaps) return;
     loading = true;
     const res = await api.practiceMaps({
-      cats: pr.focus.map((f) => ({ id: f.cat, lo: f.window[0], hi: f.window[1], n: 8, offset: round })),
+      cats: pr.focus.map((f) => ({ id: f.cat, lo: f.window[0], hi: f.window[1], n: LONG })),
       played: ctx.played,
     });
     loading = false;
@@ -225,15 +218,13 @@
       skill = b.dataset.skill;
       keep('skill', skill);
       level = 'mine';
-      round = 0;
       render(ctx);
     };
     for (const b of el.querySelectorAll('[data-level]')) b.onclick = () => {
       level = b.dataset.level;
-      round = 0;
       render(ctx);
     };
-    const key = [sk.id, win[0], win[1], round].join('|');
+    const key = [sk.id, win[0], win[1]].join('|');
     const box = el.querySelector('[data-general]');
     const show = (res) => {
       if (res.list.length) fillList(box, res.list);
@@ -241,7 +232,7 @@
     };
     if (general.has(key)) return show(general.get(key));
     if (!api || !api.practiceMaps) return;
-    api.practiceMaps({ cats: [{ id: sk.id, lo: win[0], hi: win[1], n: 20, offset: round }], played: ctx.played }).then((r) => {
+    api.practiceMaps({ cats: [{ id: sk.id, lo: win[0], hi: win[1], n: LONG }], played: ctx.played }).then((r) => {
       const res = r && r.ok ? { list: (r.cats || {})[sk.id] || [] } : { list: [], error: 'Could not load the maps.' };
       if (r && r.ok) general.set(key, res);
       // only if the same selection is still on screen
@@ -261,18 +252,30 @@
       fillList(box, list);
     }
   }
+  // long lists: fetch a cover only once its row is (nearly) on screen
+  function lazyCovers(box) {
+    if (!window.IntersectionObserver) return U.loadCovers(box);
+    const io = new IntersectionObserver((seen) => {
+      for (const e of seen) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        U.loadCovers(e.target);
+      }
+    }, { root: box, rootMargin: '200px' });
+    for (const row of box.querySelectorAll('.pmap')) io.observe(row);
+  }
   function fillList(box, list) {
       box.innerHTML = list.map((m, i) => {
         const f = m.feat || {};
         const meta = [(f.bpm || '?') + ' BPM', U.dur((f.length || m.length || 0) * 1000)];
-        return '<div class="pmap" style="--i:' + i + '" data-i="' + i + '"><div class="thumb">' + U.coverImg(['reviewer://cover/' + m.setId + '/list@2x']) + '</div>' +
+        return '<div class="pmap" style="--i:' + Math.min(i, 12) + '" data-i="' + i + '"><div class="thumb">' + U.coverImg(['reviewer://cover/' + m.setId + '/list@2x']) + '</div>' +
           '<div class="pmMain"><b>' + esc(m.title) + '</b><span>' + U.starBadge(m.stars) + '<em>' + esc(m.version) + '</em><small>' + esc(meta.join(' · ')) + '</small></span></div>' +
           '<span class="pmKey">' + esc(m.key || '') + '</span>' +
           '<div class="pAct">' + (m.installed ? '<span class="have" title="Already in your osu! library">' + U.icon('check') + '</span>'
             : '<button class="iconBtn sm" title="Download &amp; import into osu!" data-get="' + m.setId + '">' + U.icon('download') + '</button>') +
           '<button class="iconBtn sm" title="Open on osu.ppy.sh" data-url="https://osu.ppy.sh/beatmapsets/' + m.setId + '#osu/' + m.beatmapId + '">' + U.icon('external-link') + '</button></div></div>';
       }).join('');
-      U.loadCovers(box);
+      lazyCovers(box);
       if (window.Charts && window.Charts.bindTip) for (const row of box.querySelectorAll('.pmap')) window.Charts.bindTip(row, () => mapTip(list[+row.dataset.i]));
       for (const b of box.querySelectorAll('[data-url]')) b.onclick = () => api && api.openUrl(b.dataset.url);
       for (const b of box.querySelectorAll('[data-get]')) {

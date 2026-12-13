@@ -199,12 +199,9 @@ class Practice {
         feat: { jumpShare: m.f.j, streamShare: m.f.sr, sliderShare: m.f.sl, ar: m.f.ar, od: m.f.od, cs: m.f.cs, bpm: m.f.bpm, length: m.f.ln, density: m.f.dn, maxRun: m.f.mr },
         curated: true,
       });
-      if (out.length >= (c.n || 8) * (1 + (c.offset || 0))) break;
+      if (out.length >= (c.n || 8)) break;
     }
-    // "other maps": the next page of picks, wrapping around at the end
-    const n = c.n || 8;
-    const page = out.slice((c.offset || 0) * n, (c.offset || 0) * n + n);
-    return page.length ? page : out.slice(0, n);
+    return out;
   }
 
   // req: { cats: [{ id, lo, hi, n }], played: [md5], installed: [md5] }
@@ -214,8 +211,8 @@ class Practice {
     const out = {};
     const short = [];
     for (const c of req.cats || []) {
-      out[c.id] = this.fromList({ id: c.id, lo: +c.lo, hi: +c.hi, n: c.n || 8, offset: Math.max(0, Math.min(50, c.offset | 0)) }, played, installed);
-      if (out[c.id].length < (c.n || 8)) short.push(c);
+      out[c.id] = this.fromList({ id: c.id, lo: +c.lo, hi: +c.hi, n: Math.max(1, Math.min(300, c.n | 0 || 8)) }, played, installed);
+      if (out[c.id].length < 8) short.push(c);
     }
     // fill up from the mirror only when the curated list has too few fits
     if (!short.length || !this.enabled()) return { ok: true, cats: out, list: this.db.meta || {} };
@@ -223,7 +220,7 @@ class Practice {
     for (const c of short) {
       const have = new Set(out[c.id].map((m) => m.setId));
       for (const m of extra[c.id] || []) {
-        if (out[c.id].length >= (c.n || 8)) break;
+        if (out[c.id].length >= 8) break;
         if (!have.has(m.setId)) out[c.id].push(Object.assign(m, { key: '', why: ['mirror search'] }));
       }
     }
