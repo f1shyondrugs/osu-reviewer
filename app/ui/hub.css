@@ -509,3 +509,17 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 .ghStars .ic { width: 14px; height: 14px; color: var(--meh); }
 .ghStars b { font-variant-numeric: tabular-nums; }
 .ghBtn svg.gh { width: 18px; height: 18px; display: block; }
+
+/* replay viewer zoom (v1.7) */
+.zoomBox { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 11px;
+  background: rgba(16, 11, 15, .72); backdrop-filter: blur(6px); border: 1px solid rgba(255, 255, 255, .06); opacity: .55; transition: opacity .25s var(--ease); }
+.zoomBox:hover, .zoomBox.zoomed { opacity: 1; }
+.zoomBox button { border: 0; background: transparent; color: var(--fg2); height: 28px; min-width: 28px; border-radius: 8px; cursor: pointer; display: grid; place-items: center;
+  font: inherit; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; transition: background .2s, color .2s, transform .2s var(--spring); }
+.zoomBox button:hover { background: var(--bg3); color: var(--fg); }
+.zoomBox button:active { transform: scale(.92); }
+.zoomBox button.on { color: var(--pink); background: rgba(255, 102, 171, .15); }
+.zoomBox .zLab { min-width: 44px; }
+.zoomBox .ic { width: 15px; height: 15px; }
+#viewer.zoomed { cursor: grab; }
+#viewer.zoomed.grabbing { cursor: grabbing; }

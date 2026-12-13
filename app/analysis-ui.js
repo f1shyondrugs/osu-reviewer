@@ -32,7 +32,7 @@
   const OPT_KEY = 'rv-opts-v1';
   const opts = Object.assign({
     music: true, vol: 0.6, clicks: false, clickVol: 0.5, hits: false, bg: true, dim: 0.78, ideal: true, trail: true, hud: true,
-    lead: 1.5, wSpeed: 0.5, rewind: true, auto: false, level: 'miss',
+    lead: 1.5, wSpeed: 0.5, rewind: true, auto: false, level: 'miss', walkZoom: true,
   }, (() => {
     try {
       return JSON.parse(localStorage.getItem(OPT_KEY) || '{}');
@@ -228,6 +228,7 @@
     if (!walk) return;
     setSpeed(walk.prevSpeed, true);
     walk = null;
+    restoreZoom();
   }
   function showMoment(time) {
     let best = null;
@@ -492,15 +493,151 @@
     tc.height = Math.round(TH * dpr);
     tg.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pad = 70;
-    sc = Math.min(VW / (512 + 2 * pad), VH / (384 + 2 * pad));
-    ox = (VW - 512 * sc) / 2;
-    oy = (VH - 384 * sc) / 2;
+    baseSc = Math.min(VW / (512 + 2 * pad), VH / (384 + 2 * pad));
+    baseOx = (VW - 512 * baseSc) / 2;
+    baseOy = (VH - 384 * baseSc) / 2;
+    applyZoom();
     if (rep) {
       drawScatter();
       drawBins();
       drawHist();
     }
   }
+  // --------------------------------------------------------- viewer zoom
+  // z = zoom factor, (cx, cy) = playfield point in the middle of the viewer; *To = animation targets
+  let baseSc = 1;
+  let baseOx = 0;
+  let baseOy = 0;
+  const vz = { z: 1, cx: 256, cy: 192, zTo: 1, cxTo: 256, cyTo: 192, follow: false, saved: null };
+  const ZMAX = 6;
+  function applyZoom() {
+    sc = baseSc * vz.z;
+    ox = VW / 2 - vz.cx * sc;
+    oy = VH / 2 - vz.cy * sc;
+  }
+  // keep the zoomed view inside the playfield (with a little margin)
+  function clampCentre() {
+    if (vz.zTo <= 1.001) {
+      vz.zTo = 1;
+      vz.cxTo = 256;
+      vz.cyTo = 192;
+      return;
+    }
+    const hw = VW / 2 / (baseSc * vz.zTo);
+    const hh = VH / 2 / (baseSc * vz.zTo);
+    const m = 40;
+    vz.cxTo = hw * 2 >= 512 + 2 * m ? 256 : Math.max(hw - m, Math.min(512 + m - hw, vz.cxTo));
+    vz.cyTo = hh * 2 >= 384 + 2 * m ? 192 : Math.max(hh - m, Math.min(384 + m - hh, vz.cyTo));
+  }
+  // zoom by a factor while keeping the playfield point under (mx, my) in place
+  function zoomAt(f, mx, my) {
+    const scT = baseSc * vz.zTo;
+    const px = vz.cxTo + (mx - VW / 2) / scT;
+    const py = vz.cyTo + (my - VH / 2) / scT;
+    vz.zTo = Math.max(1, Math.min(ZMAX, vz.zTo * f));
+    const scN = baseSc * vz.zTo;
+    vz.cxTo = px - (mx - VW / 2) / scN;
+    vz.cyTo = py - (my - VH / 2) / scN;
+    clampCentre();
+    syncZoomUi();
+  }
+  function resetZoom() {
+    vz.zTo = 1;
+    vz.follow = false;
+    clampCentre();
+    syncZoomUi();
+  }
+  function cursorAt(time) {
+    const F = rep.frames;
+    const i = frameIdx(time);
+    if (i < 0) return null;
+    return [F.x[i], F.y[i]];
+  }
+  function stepZoom() {
+    if (vz.follow && vz.zTo > 1 && rep) {
+      const c = cursorAt(t);
+      if (c) {
+        vz.cxTo = c[0];
+        vz.cyTo = c[1];
+        clampCentre();
+      }
+    }
+    const k = 0.2;
+    vz.z += (vz.zTo - vz.z) * k;
+    vz.cx += (vz.cxTo - vz.cx) * k;
+    vz.cy += (vz.cyTo - vz.cy) * k;
+    if (Math.abs(vz.z - vz.zTo) < 0.002) vz.z = vz.zTo;
+    applyZoom();
+  }
+  function syncZoomUi() {
+    const lab = $('zLab');
+    if (lab) lab.textContent = vz.zTo.toFixed(vz.zTo < 10 ? 1 : 0) + '×';
+    const f = $('zFollow');
+    if (f) f.classList.toggle('on', vz.follow);
+    const box = $('zoomBox');
+    if (box) box.classList.toggle('zoomed', vz.zTo > 1.001);
+    vc.classList.toggle('zoomed', vz.zTo > 1.001);
+  }
+  let vDrag = null;
+  vc.addEventListener('wheel', (ev) => {
+    if (!rep) return;
+    ev.preventDefault();
+    const r = vc.getBoundingClientRect();
+    zoomAt(Math.exp(-ev.deltaY * 0.0016), ev.clientX - r.left, ev.clientY - r.top);
+  }, { passive: false });
+  vc.addEventListener('mousedown', (ev) => {
+    if (!rep || vz.zTo <= 1.001) return;
+    vDrag = { x: ev.clientX, y: ev.clientY };
+    vz.follow = false;
+    syncZoomUi();
+    vc.classList.add('grabbing');
+  });
+  window.addEventListener('mousemove', (ev) => {
+    if (!vDrag) return;
+    const scT = baseSc * vz.zTo;
+    vz.cxTo -= (ev.clientX - vDrag.x) / scT;
+    vz.cyTo -= (ev.clientY - vDrag.y) / scT;
+    // panning follows the hand directly, no easing lag
+    vz.cx = vz.cxTo;
+    vz.cy = vz.cyTo;
+    clampCentre();
+    vDrag = { x: ev.clientX, y: ev.clientY };
+  });
+  window.addEventListener('mouseup', () => {
+    vDrag = null;
+    vc.classList.remove('grabbing');
+  });
+  vc.addEventListener('dblclick', (ev) => {
+    if (!rep) return;
+    const r = vc.getBoundingClientRect();
+    if (vz.zTo > 1.001) resetZoom();
+    else zoomAt(2.5, ev.clientX - r.left, ev.clientY - r.top);
+  });
+  // zoom onto a mistake during the walkthrough; restored afterwards
+  function zoomToMistake(m) {
+    if (!opts.walkZoom) return;
+    const x = m.ev ? m.ev.x : m.o ? m.o.x : null;
+    const y = m.ev ? m.ev.y : m.o ? m.o.y : null;
+    if (x === null || x === undefined) return;
+    if (!vz.saved) vz.saved = { z: vz.zTo, cx: vz.cxTo, cy: vz.cyTo, follow: vz.follow };
+    vz.follow = false;
+    vz.zTo = Math.max(vz.saved.z, 2.2);
+    vz.cxTo = x;
+    vz.cyTo = y;
+    clampCentre();
+    syncZoomUi();
+  }
+  function restoreZoom() {
+    if (!vz.saved) return;
+    vz.zTo = vz.saved.z;
+    vz.cxTo = vz.saved.cx;
+    vz.cyTo = vz.saved.cy;
+    vz.follow = vz.saved.follow;
+    vz.saved = null;
+    clampCentre();
+    syncZoomUi();
+  }
+
   const X = (x) => ox + x * sc;
   const Y = (y) => oy + y * sc;
 
@@ -745,8 +882,8 @@
       g.fill();
       g.stroke();
       // key indicators
-      const kx = X(512) + 14;
-      const ky = Y(0);
+      const kx = baseOx + 512 * baseSc + 14;
+      const ky = baseOy;
       ['L', 'R'].forEach((lab, n) => {
         const on = keys & (n + 1);
         g.fillStyle = on ? COL.acc : '#1b1e2e';
@@ -904,6 +1041,7 @@
           t = w.m.t;
           w.phase = 'freeze';
           w.frozenAt = ts;
+          zoomToMistake(w.m);
         }
       }
     } else if (w.phase === 'rewind') {
@@ -912,6 +1050,7 @@
       if (p >= 1) {
         w.phase = 'freeze';
         w.frozenAt = ts;
+        zoomToMistake(w.m);
       }
     } else if (w.phase === 'freeze') {
       t = w.m.t;
@@ -1482,6 +1621,15 @@
       saveOpts();
       syncOptsUi();
     } else if (ev.code === 'KeyR' && walk) startWalk(walk.m);
+    else if (ev.code === 'Equal' || ev.code === 'NumpadAdd') zoomAt(1.4, VW / 2, VH / 2);
+    else if (ev.code === 'Minus' || ev.code === 'NumpadSubtract') zoomAt(1 / 1.4, VW / 2, VH / 2);
+    else if (ev.code === 'Digit0' || ev.code === 'Numpad0') resetZoom();
+    else if (ev.code === 'KeyF') {
+      vz.follow = !vz.follow;
+      if (vz.follow && vz.zTo < 1.5) vz.zTo = 2.2;
+      clampCentre();
+      syncZoomUi();
+    }
     else if (ev.code === 'KeyN') jumpError(1);
     else if (ev.code === 'KeyP') jumpError(-1);
     else if (ev.code === 'Digit1') setSpeed(0.25);
@@ -1511,6 +1659,7 @@
       playSounds();
       prevT = t;
       animateTimeline();
+      stepZoom();
       drawViewer();
       drawTimeline();
       if (RV.shownPlaying !== playing) {
@@ -1530,6 +1679,16 @@
     media.aud.pause();
   };
   $('bPlay').innerHTML = UI.icon('play');
+  $('zIn').onclick = () => zoomAt(1.4, VW / 2, VH / 2);
+  $('zOut').onclick = () => zoomAt(1 / 1.4, VW / 2, VH / 2);
+  $('zLab').onclick = resetZoom;
+  $('zFollow').onclick = () => {
+    vz.follow = !vz.follow;
+    if (vz.follow && vz.zTo < 1.5) vz.zTo = 2.2;
+    clampCentre();
+    syncZoomUi();
+  };
+  syncZoomUi();
   wireOpts();
   requestAnimationFrame(loop);
 })();

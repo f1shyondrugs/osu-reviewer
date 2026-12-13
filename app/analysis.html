@@ -41,6 +41,12 @@
           <section id="tips"></section>
           <section id="viewerBox">
             <canvas id="viewer"></canvas>
+            <div class="zoomBox" id="zoomBox">
+              <button id="zOut" title="Zoom out (−)"><span data-ic="minus"></span></button>
+              <button id="zLab" class="zLab" title="Reset zoom (0 or double-click)">1.0×</button>
+              <button id="zIn" title="Zoom in (+, mouse wheel)"><span data-ic="plus"></span></button>
+              <button id="zFollow" title="Follow the cursor (F)"><span data-ic="crosshair"></span></button>
+            </div>
             <div class="controls">
               <button class="btn" id="bPrev" title="Previous mistake (P)"><span data-ic="skip-back"></span></button>
               <button class="btn" id="bBack" title="2 s back (←)"><span data-ic="rewind"></span></button>
@@ -79,6 +85,7 @@
                 <label>Lead-up speed<select data-o="wSpeed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="0.75">¾×</option><option value="1">1×</option></select></label>
                 <label>Rewind to the mistake<input type="checkbox" class="sw" data-o="rewind"></label>
                 <label>Auto-continue<input type="checkbox" class="sw" data-o="auto"></label>
+                <label>Zoom in on the mistake<input type="checkbox" class="sw" data-o="walkZoom"></label>
               </div>
             </div>
             <canvas id="timeline"></canvas>

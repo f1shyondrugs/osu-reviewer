@@ -69,7 +69,7 @@ osu!lazer data is found automatically: `%APPDATA%\osu` (Windows), `~/.local/shar
 | `Ctrl+Alt+P` / `Ctrl+Alt+I` | Paths / Hidden preview |
 | `Ctrl+Alt+PageUp` / `PageDown` | Offset ±5 ms |
 
-In the reviewer: `Space` play/pause, `←`/`→` 1 s (Shift: 5 s), `N`/`P` next/previous mistake (walkthrough), `R` replay the current mistake, `M` music on/off, `1`–`4` speed ¼×, ½×, ¾×, 1×, mouse wheel on the timeline to zoom (Shift/middle mouse to pan, double-click to reset), `Esc` back, `S` live view settings. Viewer options (sound, background dim, which mistakes, lead-up length …) are behind the sliders button next to the time.
+In the reviewer: `Space` play/pause, `←`/`→` 1 s (Shift: 5 s), `N`/`P` next/previous mistake (walkthrough), `R` replay the current mistake, `M` music on/off, `1`–`4` speed ¼×, ½×, ¾×, 1×, mouse wheel on the timeline to zoom (Shift/middle mouse to pan, double-click to reset); mouse wheel on the gameplay to zoom in where the mouse is (drag to move, `+`/`-`, `0` or double-click to reset, `F` to follow your cursor; mistakes are zoomed in automatically during the walkthrough), `Esc` back, `S` live view settings. Viewer options (sound, background dim, which mistakes, lead-up length …) are behind the sliders button next to the time.
 Replays (`.osr`) can also be dropped into the window.
 
 ## Notes
