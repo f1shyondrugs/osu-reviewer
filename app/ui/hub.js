@@ -705,7 +705,7 @@
       const L = (rep.check && rep.check.lazer) || {};
       const h = rep.replayHeader || {};
       const rank = U.gradeOf({ rank: h.lazer && h.lazer.rank, n300: L.great || 0, n100: L.ok || 0, n50: L.meh || 0, miss: L.miss || 0, mods: rep.meta.mods });
-      sendPresence('replay', { title: rep.meta.title, diff: rep.meta.diff, acc: rep.meta.acc, miss: L.miss != null ? L.miss : null, combo: rep.meta.combo, setId: (e && e.setId) || 0,
+      sendPresence('replay', { title: rep.meta.title, diff: rep.meta.diff, acc: rep.meta.acc, miss: L.miss != null ? L.miss : null, combo: rep.meta.combo, setId: (e && e.setId) || 0, beatmapId: (e && e.beatmapId) || 0,
         rank, maxCombo: rep._maxCombo || 0, hits: [L.great || 0, L.ok || 0, L.meh || 0, L.miss || 0] });
     }
     if (!e || !e.id || sumOf(e)) return;

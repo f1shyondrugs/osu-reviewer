@@ -614,7 +614,7 @@ function onTosuMessage(text, recv) {
   }
   const pl = j.play || {};
   tosu.p = {
-    state, setId: +bmap.set || 0, title: String(bmap.title || ''), diff: String(bmap.version || ''),
+    state, setId: submitted(bmap) ? +bmap.set || 0 : 0, beatmapId: submitted(bmap) ? +bmap.id || 0 : 0, title: String(bmap.title || ''), diff: String(bmap.version || ''),
     stars: bmap.stats && bmap.stats.stars ? +bmap.stats.stars.total || 0 : 0, acc: typeof pl.accuracy === 'number' ? pl.accuracy : null,
     combo: pl.combo ? pl.combo.current || 0 : 0, miss: pl.hits ? +pl.hits['0'] || 0 : 0, live, last: bmap.time.lastObject || 0,
     rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1, mods: String(m.name || '') === 'NM' ? '' : String(m.name || ''), failed: !!pl.failed,
@@ -644,6 +644,11 @@ function onTosuMessage(text, recv) {
 }
 
 // ------------------------------------------------------- Discord status
+// a map has a page on osu.ppy.sh only when it was submitted (local / unsubmitted maps have id 0 or -1)
+function submitted(bmap) {
+  const st = String((bmap.status && bmap.status.name) || '').toLowerCase();
+  return +bmap.set > 0 && !['notsubmitted', 'unsubmitted', 'locallymodified', 'unknown'].includes(st);
+}
 let discord = null;
 let hubPresence = null; // what the reviewer shows: { view, title, diff, acc, miss, setId, plays, avgAcc }
 const clip = (s, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -664,7 +669,12 @@ function gradeAssets(rank, info) {
 function presenceActivity() {
   const icon = SITE_URL + '/icon.png';
   const cover = (sid) => (sid > 0 ? 'https://assets.ppy.sh/beatmaps/' + sid + '/covers/list@2x.jpg' : icon);
-  const buttons = [{ label: 'Get osu! Reviewer', url: SITE_URL }, { label: 'GitHub', url: REPO_URL }];
+  // Discord allows 2 text buttons: “Get map” for submitted maps (local/unsubmitted maps have no page), else GitHub
+  const buttonsFor = (setId, beatmapId) => [
+    { label: 'Get osu! Reviewer', url: SITE_URL },
+    setId > 0 ? { label: 'Get map', url: 'https://osu.ppy.sh/beatmapsets/' + setId + (beatmapId > 0 ? '#osu/' + beatmapId : '') } : { label: 'GitHub', url: REPO_URL },
+  ];
+  const buttons = buttonsFor(0, 0);
   const map = (o) => clip(o.title + (o.diff ? ' [' + o.diff + ']' : ''));
   const p = tosu.p && tosu.last && tosu.last.osu ? tosu.p : null;
   if (p && p.state === 'play' && p.title) {
@@ -676,7 +686,7 @@ function presenceActivity() {
     if (p.miss) bits.push(p.miss + ' miss');
     const left = Math.max(0, (p.last - p.live) / p.rate);
     const g = gradeAssets(p.failed ? 'F' : p.rank, { acc: p.acc, combo: p.maxCombo, hits: p.hits, pp: p.pp });
-    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons };
+    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
     if (left > 0 && !p.failed) act.timestamps = { end: Math.round((Date.now() + left) / 5000) * 5000 };
     return act;
   }
@@ -689,7 +699,7 @@ function presenceActivity() {
       if (typeof h.miss === 'number') bits.push(h.miss + ' miss');
       if (h.combo) bits.push(h.combo + 'x');
       const g = gradeAssets(h.rank, { acc: typeof h.acc === 'number' ? h.acc * 100 : null, combo: h.combo, maxCombo: h.maxCombo, hits: h.hits });
-      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: Object.assign({ large_image: cover(h.setId), large_text: clip(h.title) }, g), buttons };
+      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: Object.assign({ large_image: cover(h.setId), large_text: clip(h.title) }, g), buttons: buttonsFor(h.setId, h.beatmapId) };
     }
     const names = { progress: 'Checking their progress', practice: 'Planning practice', maps: 'Browsing maps', map: 'Looking at a map', replays: 'Browsing replays', live: 'Watching the live view' };
     const stats = [];
@@ -699,7 +709,7 @@ function presenceActivity() {
     const assets = h.view === 'map' && h.setId > 0
       ? { large_image: cover(h.setId), large_text: clip(h.title || 'osu! Reviewer'), small_image: icon, small_text: 'osu! Reviewer' }
       : { large_image: icon, large_text: 'osu! Reviewer' };
-    return { type: 0, details: names[h.view] || 'Reviewing plays', state: clip(stats.join(' · ') || 'osu! replay analysis'), assets, buttons };
+    return { type: 0, details: names[h.view] || 'Reviewing plays', state: clip(stats.join(' · ') || 'osu! replay analysis'), assets, buttons: h.view === 'map' ? buttonsFor(h.setId, 0) : buttons };
   }
   if (p && p.title && p.state === 'resultScreen' && p.result) {
     const r = p.result;
@@ -707,11 +717,11 @@ function presenceActivity() {
     if (r.hits) bits.push(r.hits[3] + ' miss');
     if (r.pp) bits.push(Math.round(r.pp) + 'pp');
     const g = gradeAssets(r.rank, { acc: r.acc, combo: r.maxCombo, hits: r.hits, pp: r.pp });
-    return { type: 0, details: clip('Result: ' + map(p)), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons };
+    return { type: 0, details: clip('Result: ' + map(p)), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
   }
   if (p && p.title) {
     const where = p.state === 'selectPlay' ? 'Choosing a map' : p.state === 'resultScreen' ? 'Looking at results' : 'In osu!';
-    return { type: 0, details: where, state: map(p), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons };
+    return { type: 0, details: where, state: map(p), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons: buttonsFor(p.setId, p.beatmapId) };
   }
   return null;
 }
@@ -968,7 +978,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('ana:presence', (_e, p) => {
     if (!p || typeof p !== 'object') return;
     hubPresence = {
-      view: String(p.view || ''), title: String(p.title || '').slice(0, 200), diff: String(p.diff || '').slice(0, 120), setId: +p.setId || 0,
+      view: String(p.view || ''), title: String(p.title || '').slice(0, 200), diff: String(p.diff || '').slice(0, 120), setId: +p.setId > 0 ? +p.setId : 0, beatmapId: +p.beatmapId > 0 ? +p.beatmapId : 0,
       acc: typeof p.acc === 'number' ? p.acc : null, miss: typeof p.miss === 'number' ? p.miss : null, combo: +p.combo || 0,
       rank: typeof p.rank === 'string' ? p.rank.slice(0, 3) : '', maxCombo: +p.maxCombo || 0,
       hits: Array.isArray(p.hits) && p.hits.length === 4 ? p.hits.map((v) => +v || 0) : null,
