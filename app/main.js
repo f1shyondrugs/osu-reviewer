@@ -656,15 +656,19 @@ const clip = (s, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const GRADE_KEY = { X: 'x', SS: 'x', XH: 'xh', SSH: 'xh', S: 's', SH: 'sh', A: 'a', B: 'b', C: 'c', D: 'd', F: 'f' };
 const GRADE_NAME = { x: 'SS', xh: 'Silver SS', s: 'S', sh: 'Silver S', a: 'A', b: 'B', c: 'C', d: 'D', f: 'F' };
 // small image + hover text: the grade with the details of the play, or the logo when there is no grade
+// hover text of the map cover: map, difficulty and star rating
+function bigText(o) {
+  return clip(o.title + (o.diff ? ' [' + o.diff + ']' : '') + (o.stars ? ' · ' + o.stars.toFixed(2) + '★' : ''), 100);
+}
 function gradeAssets(rank, info) {
   const k = GRADE_KEY[String(rank || '').toUpperCase()];
   if (!k) return { small_image: SITE_URL + '/icon.png', small_text: 'osu! Reviewer' };
-  const bits = [GRADE_NAME[k]];
+  // Discord shows this as one short plain-text line: keep it compact, osu! style [300/100/50/miss]
+  const bits = ['Rank ' + GRADE_NAME[k]];
   if (typeof info.acc === 'number') bits.push(info.acc.toFixed(2) + '%');
-  if (info.combo) bits.push(info.combo + 'x' + (info.maxCombo ? '/' + info.maxCombo : ''));
-  if (info.hits) bits.push('300 ' + info.hits[0] + ' · 100 ' + info.hits[1] + ' · 50 ' + info.hits[2] + ' · miss ' + info.hits[3]);
+  if (info.hits) bits.push('[' + info.hits.join('/') + ']');
   if (info.pp) bits.push(Math.round(info.pp) + 'pp');
-  return { small_image: SITE_URL + '/grades/' + k + '.png', small_text: clip(bits.join(' · '), 127) };
+  return { small_image: SITE_URL + '/grades/' + k + '.png', small_text: clip(bits.join(' · '), 100) };
 }
 // checked once per beatmap set against its osu.ppy.sh page (cached by online.js; nothing is asked when
 // online extras are off). Until the check is done there is no map button.
@@ -702,7 +706,7 @@ function presenceActivity() {
     if (p.miss) bits.push(p.miss + ' miss');
     const left = Math.max(0, (p.last - p.live) / p.rate);
     const g = gradeAssets(p.failed ? 'F' : p.rank, { acc: p.acc, combo: p.maxCombo, hits: p.hits, pp: p.pp });
-    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
+    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: bigText(p) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
     if (left > 0 && !p.failed) act.timestamps = { end: Math.round((Date.now() + left) / 5000) * 5000 };
     return act;
   }
@@ -715,7 +719,7 @@ function presenceActivity() {
       if (typeof h.miss === 'number') bits.push(h.miss + ' miss');
       if (h.combo) bits.push(h.combo + 'x');
       const g = gradeAssets(h.rank, { acc: typeof h.acc === 'number' ? h.acc * 100 : null, combo: h.combo, maxCombo: h.maxCombo, hits: h.hits });
-      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: Object.assign({ large_image: cover(h.setId), large_text: clip(h.title) }, g), buttons: buttonsFor(h.setId, h.beatmapId) };
+      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: Object.assign({ large_image: cover(h.setId), large_text: bigText(h) }, g), buttons: buttonsFor(h.setId, h.beatmapId) };
     }
     const names = { progress: 'Checking their progress', practice: 'Planning practice', maps: 'Browsing maps', map: 'Looking at a map', replays: 'Browsing replays', live: 'Watching the live view' };
     const stats = [];
@@ -733,11 +737,11 @@ function presenceActivity() {
     if (r.hits) bits.push(r.hits[3] + ' miss');
     if (r.pp) bits.push(Math.round(r.pp) + 'pp');
     const g = gradeAssets(r.rank, { acc: r.acc, combo: r.maxCombo, hits: r.hits, pp: r.pp });
-    return { type: 0, details: clip('Result: ' + map(p)), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: clip(p.title) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
+    return { type: 0, details: clip('Result: ' + map(p)), state: clip(bits.join(' · ')), assets: Object.assign({ large_image: cover(p.setId), large_text: bigText(p) }, g), buttons: buttonsFor(p.setId, p.beatmapId) };
   }
   if (p && p.title) {
     const where = p.state === 'selectPlay' ? 'Choosing a map' : p.state === 'resultScreen' ? 'Looking at results' : 'In osu!';
-    return { type: 0, details: where, state: map(p), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons: buttonsFor(p.setId, p.beatmapId) };
+    return { type: 0, details: where, state: map(p), assets: { large_image: cover(p.setId), large_text: bigText(p), small_image: icon, small_text: 'osu! Reviewer' }, buttons: buttonsFor(p.setId, p.beatmapId) };
   }
   return null;
 }
