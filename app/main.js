@@ -291,8 +291,8 @@ function cycleDisplay(kind) {
 }
 
 // ------------------------------------------------------------ pp counter
-// A small click-through card on the osu! monitor, only there while a play or its result is on screen.
-const PP_SIZE = { width: 232, height: 104 };
+// A small click-through card on the osu! monitor: the map's pp scale in song select, the run while playing.
+const PP_SIZE = { width: 252, height: 152 };
 const PP_CORNERS = { tl: [0, 0.12], ml: [0, 0.5], bl: [0, 0.82], tr: [1, 0.2], mr: [1, 0.5], br: [1, 0.82] };
 let ppWin = null;
 let ppTracker = null;
@@ -908,7 +908,8 @@ function watchdog() {
   if (ARGS['fake-pp']) {
     // test hook: the PP counter with made-up numbers
     settings.ppOverlay = true;
-    ppLast = { active: true, result: false, now: 187, fc: 243, total: 4321, gain: 12 };
+    const sel = ARGS['fake-pp'] === 'select';
+    ppLast = { active: true, mode: sel ? 'map' : 'run', result: false, now: 187, fc: 243, h100: 7, h50: 1, miss: 2, scale: [214, 268, 297, 342], total: 4321, gain: 12 };
     return syncPp();
   }
   if (ARGS['fake-ptrace']) {

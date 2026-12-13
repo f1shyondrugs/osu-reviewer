@@ -16,12 +16,35 @@
   .total b { color: #fff; margin-left: auto; }
   .total i { font-style: normal; font-weight: 700; color: #88e55c; }
   .total i.down { color: #ff7b7b; }
+  .card .map, .card.sel .run { display: none; }
+  .card.sel .map { display: block; }
+  .hits { display: flex; gap: 12px; font-size: 12px; font-weight: 700; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .hits b { color: #fff; font-size: 13px; }
+  .g { color: #88e55c; } .o { color: #ffb347; } .r { color: #ff6b6b; }
+  .bar { position: relative; height: 5px; margin-top: 8px; border-radius: 3px; background: rgba(255, 255, 255, .12); }
+  .bar u { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #ff8cc0, #ff66ab); transition: width .15s linear; }
+  .bar s { position: absolute; top: -2px; width: 2px; height: 9px; margin-left: -1px; background: #fff; }
+  .ends { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; color: #8f858c; }
+  .ends b { color: #b9aeb5; }
+  .cap { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #ff66ab; margin-bottom: 6px; }
+  .scale { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; font-size: 11px; color: #b9aeb5; font-variant-numeric: tabular-nums; }
+  .scale b { display: block; font-size: 17px; color: #fff; margin-top: 1px; }
+  .scale .ss b { color: #ffd166; }
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="now"><b id="now">0</b><span>pp</span><em id="fcBox">if FC <i id="fc">0</i></em></div>
-  <div class="total">Total<b id="total">–</b><i id="gain"></i></div>
+<div class="card" id="card">
+  <div class="run">
+    <div class="hits"><span class="g">100 <b id="h100">0</b></span><span class="o">50 <b id="h50">0</b></span><span class="r">✕ <b id="miss">0</b></span></div>
+    <div class="now"><b id="now">0</b><span>pp</span><em id="fcBox">if FC <i id="fc">0</i></em></div>
+    <div class="bar"><u id="fill"></u><s id="mark"></s></div>
+    <div class="ends"><span>0</span><span>SS <b id="max">0</b></span></div>
+  </div>
+  <div class="map">
+    <div class="cap">This map</div>
+    <div class="scale"><span>95%<b id="s0">–</b></span><span>98%<b id="s1">–</b></span><span>99%<b id="s2">–</b></span><span class="ss">SS<b id="s3">–</b></span></div>
+  </div>
+  <div class="total" id="totalRow">Total<b id="total">–</b><i id="gain"></i></div>
 </div>
 <script src="pp-ui.js"></script>
 </body>

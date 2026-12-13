@@ -44,7 +44,7 @@ Free, open source, for **osu!lazer**. Runs on Windows, Linux and macOS.
 2. **Start it, then play osu! as usual.** It runs in the background and never takes focus from the game.
 3. **After every play you pass** the analysis opens – on your second monitor if you have one. osu!lazer keeps no replay of a fail unless you save it on the fail screen.
 
-**Optional, in the gear menu:** a small **PP counter** on top of osu! (this run, if-FC and your total pp). The Practice tab has a plan from your own plays (**For you**) and the basics like aim, alternating and streams (**General**).
+**Optional, in the gear menu:** a small **PP counter** on top of osu! (in song select what the map is worth at 95–100 %, while playing 100/50/miss and pp). The Practice tab has a plan from your own plays (**For you**) and the basics like aim, alternating and streams (**General**).
 
 > The builds are not signed. Windows: “More info” → “Run anyway”. macOS: right-click the app → Open.
 

@@ -45,12 +45,22 @@ class PpTracker {
     }
     const play = state === 'resultScreen' ? j.resultsScreen : state === 'play' ? j.play : null;
     const pp = (play && play.pp) || {};
+    const hits = (play && play.hits) || {};
     const total = this.web || (id ? num(profile.pp) : 0);
+    // what the selected map is worth with the current mods, by accuracy
+    const acc = (j.performance && j.performance.accuracy) || {};
+    const scale = [95, 98, 99, 100].map((a) => Math.round(num(acc[a])));
+    const select = /^select/i.test(state) && scale[3] > 0;
     return {
-      active: !!play,
+      active: !!play || select,
+      mode: play ? 'run' : 'map',
       result: state === 'resultScreen',
       now: Math.round(num(pp.current)),
       fc: Math.round(num(pp.fc)),
+      h100: hits['100'] | 0,
+      h50: hits['50'] | 0,
+      miss: hits['0'] | 0,
+      scale,
       total: Math.round(total),
       gain: this.web && this.base ? Math.round(this.web - this.base) : 0,
     };

@@ -805,7 +805,8 @@
       if (S.offsetMs) parts.push('Offset ' + (S.offsetMs > 0 ? '+' : '') + S.offsetMs + ' ms');
     }
     const pp = info && info.pp;
-    if (pp && pp.active) parts.push(pp.now + 'pp' + (!pp.result && pp.fc > pp.now ? ' (FC ' + pp.fc + ')' : ''));
+    if (pp && pp.active && pp.mode === 'run') parts.push(pp.now + 'pp' + (!pp.result && pp.fc > pp.now ? ' (FC ' + pp.fc + ')' : ''));
+    if (pp && pp.active && pp.mode === 'map') parts.push('SS ' + pp.scale[3] + 'pp');
     if (pp && pp.total) parts.push('total ' + pp.total.toLocaleString('en-US') + 'pp' + (pp.gain ? ' (' + (pp.gain > 0 ? '+' : '') + pp.gain + ')' : ''));
     const st = statusText();
     if (st) parts.push(st);
