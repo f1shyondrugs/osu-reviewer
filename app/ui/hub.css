@@ -144,7 +144,7 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
   transition: opacity .6s var(--ease), transform .9s var(--ease); }
 .cover .img.ok { opacity: 1; transform: scale(1); }
 .mcard:hover .cover .img.ok { transform: scale(1.07); }
-.cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 20%, rgba(14, 10, 13, .92)); }
+.cover::after { content: ''; position: absolute; inset: 0 0 -1px 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 20%, rgba(14, 10, 13, .92)) no-repeat; }
 .cover .gen { position: absolute; inset: 0; }
 .cover .over { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 9px; }
 .cover .t { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 8px rgba(0, 0, 0, .7); }
@@ -157,9 +157,9 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 .diffRow .dn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stars { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; padding: 2px 8px 2px 6px; font-weight: 800; font-size: 12px; flex: none; }
 .stars .ic { width: 12px; height: 12px; fill: currentColor; }
-.mstats { display: flex; align-items: center; gap: 14px; margin-top: 9px; color: var(--fg2); font-size: 12.5px; }
-.mstats span { display: inline-flex; align-items: center; gap: 5px; }
-.mstats canvas { margin-left: auto; width: 90px; height: 26px; }
+.mstats { display: flex; align-items: center; gap: 11px; margin-top: 9px; color: var(--fg2); font-size: 12.5px; }
+.mstats span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mstats canvas { margin-left: auto; width: 80px; min-width: 36px; flex: 0 1 80px; height: 26px; }
 
 /* grade letters */
 .grade { display: inline-grid; place-items: center; min-width: 34px; height: 26px; padding: 0 6px; border-radius: 8px; font-weight: 900; font-size: 15px; font-style: italic;
@@ -177,10 +177,13 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 
 /* ------------------------------------------------------------ map detail */
 .hero { position: relative; margin: -16px -20px 12px; height: 150px; overflow: hidden; flex: none; }
-.hero .img { position: absolute; inset: -10px; background-size: cover; background-position: center; filter: saturate(1.05); opacity: 0; transform: scale(1.06);
+.hero .img { position: absolute; inset: -10px -10px 4px -10px; transform-origin: 50% 100%; background-size: cover; background-position: center; filter: saturate(1.05); opacity: 0; transform: scale(1.06);
   transition: opacity .7s var(--ease), transform 1.4s var(--ease); }
 .hero .img.ok { opacity: 1; transform: scale(1); }
-.hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 7, 9, .15), rgba(10, 7, 9, .55) 55%, var(--bg0)); }
+/* banners fade the picture itself into the page, and the picture stops a few px above the lower edge
+   (zoom origin at the bottom). Otherwise a bright 1px line showed there while the view was animating. */
+.hero .bg, .rvHero .bg { position: absolute; inset: 0; overflow: hidden; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+.hero .bg { -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, .45) 55%, transparent calc(100% - 4px)); mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, .45) 55%, transparent calc(100% - 4px)); }
 .hero .in { position: absolute; z-index: 1; left: 20px; right: 20px; bottom: 12px; display: flex; align-items: flex-end; gap: 16px; }
 .hero .in > div { min-width: 0; }
 .hero h1 { font-size: 26px; text-shadow: 0 2px 14px rgba(0, 0, 0, .7); }
@@ -220,9 +223,10 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 /* ------------------------------------------------------------ replay detail */
 .rv { display: grid; grid-template-rows: auto 1fr; height: 100%; }
 .rvHero { position: relative; height: 128px; overflow: hidden; }
-.rvHero .img { position: absolute; inset: -10px; background-size: cover; background-position: center; opacity: 0; transition: opacity .7s var(--ease); filter: blur(1px) saturate(1.1); }
+.rvHero .img { position: absolute; inset: -10px -10px 6px -10px; background-size: cover; background-position: center; opacity: 0; transition: opacity .7s var(--ease); filter: blur(1px) saturate(1.1); }
 .rvHero .img.ok { opacity: .85; }
-.rvHero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 7, 9, .92) 0%, rgba(10, 7, 9, .55) 55%, rgba(10, 7, 9, .85)), linear-gradient(180deg, transparent 40%, var(--bg0)); }
+.rvHero .bg { -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent calc(100% - 6px)); mask-image: linear-gradient(180deg, #000 30%, transparent calc(100% - 6px)); }
+.rvHero .bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 7, 9, .92) 0%, rgba(10, 7, 9, .55) 55%, rgba(10, 7, 9, .85)); }
 .rvHero .in { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; gap: 18px; padding: 0 22px 0 22px; }
 .rvHero .back { position: static; }
 .rvHero .ttl { min-width: 0; flex: 1; }

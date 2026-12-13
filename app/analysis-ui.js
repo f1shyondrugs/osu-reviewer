@@ -163,7 +163,7 @@
     const h = rep.replayHeader;
     const grade = UI.gradeOf({ rank: h.lazer && h.lazer.rank, n300: c.great, n100: c.ok, n50: c.meh, miss: c.miss, mods: m.mods });
     const e = entry || { md5: h.beatmapMd5, setId: 0 };
-    $('rvHero').innerHTML = UI.coverImg(UI.coverUrls(e, 'cover@2x')) +
+    $('rvHero').innerHTML = '<div class="bg">' + UI.coverImg(UI.coverUrls(e, 'cover@2x')) + '</div>' +
       '<div class="in"><div class="back"><button class="btn" id="rvBack">' + UI.icon('arrow-left') + ' Back</button></div>' +
       UI.grade(grade, true) +
       '<div class="ttl"><b>' + esc(m.title) + ' <span class="mut" style="display:inline;font-weight:600">[' + esc(m.diff) + ']</span></b>' +

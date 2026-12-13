@@ -556,7 +556,7 @@
     }
     if (!S.diffMd5 || !set.diffs.has(S.diffMd5)) S.diffMd5 = set.diffList.slice().sort((a, b) => b.plays.length - a.plays.length || b.last - a.last)[0].md5;
     const info = S.sets.get(set.setId);
-    el.innerHTML = '<div class="hero">' + U.coverImg(U.coverUrls(set, 'cover@2x')) + '<div class="back"><button class="btn" id="mapBack">' + U.icon('arrow-left') + ' Maps</button></div>' +
+    el.innerHTML = '<div class="hero"><div class="bg">' + U.coverImg(U.coverUrls(set, 'cover@2x')) + '</div><div class="back"><button class="btn" id="mapBack">' + U.icon('arrow-left') + ' Maps</button></div>' +
       '<div class="in"><div><h1>' + esc(set.title) + '</h1><div class="a">' + esc(set.artist) + (set.creator ? ' · mapped by <b>' + esc(set.creator) + '</b>' : '') +
       (info && info.status ? ' · <span style="text-transform:capitalize">' + esc(info.status) + '</span>' : '') + '</div></div></div></div>' +
       '<div class="diffTabs">' + set.diffList.map((d) => '<button class="diffTab' + (d.md5 === S.diffMd5 ? ' on' : '') + '" data-md5="' + d.md5 + '">' + starsHtml(d) + esc(d.version) +

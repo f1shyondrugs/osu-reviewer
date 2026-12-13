@@ -431,6 +431,11 @@ function createAnaWin() {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // test hook: --ana-slow=<seconds> stretches view/banner animations so screenshots can catch them mid-way
+  if (ARGS['ana-slow']) {
+    const sec = parseFloat(ARGS['ana-slow']) || 6;
+    win.webContents.on('did-finish-load', () => win.webContents.insertCSS('.view.on, .view .img, .rvHero .img { transition-duration: ' + sec + 's !important; }'));
+  }
   win.loadFile(path.join(__dirname, 'analysis.html'));
   anaWin = win;
   return win;
