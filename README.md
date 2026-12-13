@@ -40,7 +40,7 @@ Die Analyse spielt dein Replay mit den Regeln von osu!lazer nach: Hit-Windows, N
 
 1. [Node.js](https://nodejs.org) installieren, dann im Repo-Ordner `npm install` ausführen. Das lädt Electron.
 2. tosu holen: `powershell -ExecutionPolicy Bypass -File tools\setup-tosu.ps1`. Das Skript lädt die aktuelle Windows-Version nach `tosu\` und prüft die SHA-256-Summe.
-3. `start.cmd` doppelklicken oder `npm start` ausführen.
+3. `start.cmd` doppelklicken oder `npm start` ausführen. `osu! Reviewer.cmd` öffnet direkt die Übersicht (Fortschritt, Maps, Replays).
 
 Die App startet tosu selbst, wenn es noch nicht läuft, und beendet es danach wieder. Beenden kannst du sie über das Tray-Symbol.
 

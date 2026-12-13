@@ -713,8 +713,10 @@ async function takeShots(tag) {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!settings.showWindow) toggleView('window');
+  app.on('second-instance', (_e, argv) => {
+    // "osu! Reviewer.cmd" starts us with --open-hub: bring up the overview instead of the trainer window
+    if (Array.isArray(argv) && argv.includes('--open-hub')) openAnalysis(null, false, undefined, 'progress');
+    else if (!settings.showWindow) toggleView('window');
   });
   app.on('window-all-closed', () => {
     /* keep running in the tray; quitting is explicit */
@@ -864,6 +866,10 @@ if (!app.requestSingleInstanceLock()) {
       });
     }
 
+    if (ARGS['open-hub']) {
+      const waitHub = () => (lib.scanning ? setTimeout(waitHub, 300) : openAnalysis(null, false, undefined, 'progress'));
+      setTimeout(waitHub, 300);
+    }
     if (ARGS.analyze) {
       // test hook: --analyze[=<replay id>] [--ana-seek=<ms>] opens the analysis without focus
       const seek = parseFloat(ARGS['ana-seek']);
