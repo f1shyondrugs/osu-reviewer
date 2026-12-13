@@ -816,6 +816,7 @@
   }
 
   exports.analyze = analyze;
+  exports.lazerAccuracy = lazerAccuracy;
   exports.liveStats = liveStats;
   exports.hitWindows = hitWindows;
   exports.modOptions = modOptions;

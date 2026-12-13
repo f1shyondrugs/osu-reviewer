@@ -28,6 +28,7 @@ Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { get: () => 800 }
 Object.defineProperty(w.HTMLElement.prototype, 'clientHeight', { get: () => 400 });
 
 const R = require(path.join(app, 'replay.js'));
+const A = require(path.join(app, 'analysis.js'));
 const crypto = require('crypto');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.osr'));
 const entries = [];
@@ -41,7 +42,8 @@ for (const f of files) {
   const meta = (k) => (osu && (new RegExp('^' + k + ':(.*)$', 'm').exec(osu) || [])[1] || '').trim();
   const n = h.n300 + h.n100 + h.n50 + h.nMiss;
   entries.push({ id, mtimeMs: 1, md5: h.beatmapMd5, player: h.player, date: h.timestamp, mods: R.modList(h.mods), n300: h.n300, n100: h.n100, n50: h.n50, miss: h.nMiss, combo: h.maxCombo,
-    acc: (300 * h.n300 + 100 * h.n100 + 50 * h.n50) / (300 * n), title: meta('Title'), artist: meta('Artist'), version: meta('Version'), creator: meta('Creator'),
+    acc: A.lazerAccuracy(R.readScoreInfo(b)) || (300 * h.n300 + 100 * h.n100 + 50 * h.n50) / (300 * n),
+    rank: (R.readScoreInfo(b) || {}).rank || '', title: meta('Title'), artist: meta('Artist'), version: meta('Version'), creator: meta('Creator'),
     setId: +meta('BeatmapSetID') || 0, beatmapId: +meta('BeatmapID') || 0, hasMap: !!osu });
   raw[id] = { osr: new Uint8Array(b), osu };
 }

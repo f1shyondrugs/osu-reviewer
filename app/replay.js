@@ -303,6 +303,23 @@
     return h;
   }
 
+  // lazer's extra score info (statistics, rank, mods) behind the frames; null for stable replays.
+  // Cheap: skips the cursor data, so the library can read it for every replay.
+  function readScoreInfo(bytes, header) {
+    if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
+    try {
+      const h = header || readHeader(bytes);
+      const r = new Reader(bytes);
+      r.p = h.dataStart + h.dataLength;
+      if (h.dataLength < 0 || r.p + 12 > bytes.length) return null;
+      r.i64(); // online score id
+      const n = r.i32();
+      return n > 13 && r.p + n <= bytes.length ? JSON.parse(utf8(lzmaDecompress(bytes, r.p, r.p + n))) : null;
+    } catch (e) {
+      return null; // optional block; older files do not have it
+    }
+  }
+
   function looksLikeOsr(bytes) {
     if (!bytes || bytes.length < 40) return false;
     const v = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24);
@@ -326,17 +343,7 @@
     const r = new Reader(bytes);
     r.p = h.dataStart + h.dataLength;
     h.scoreId = r.p + 8 <= bytes.length ? r.i64() : 0;
-    h.lazer = null;
-    try {
-      if (r.p + 4 <= bytes.length) {
-        const n = r.i32();
-        if (n > 13 && r.p + n <= bytes.length) {
-          h.lazer = JSON.parse(utf8(lzmaDecompress(bytes, r.p, r.p + n)));
-        }
-      }
-    } catch (e) {
-      h.lazer = null; // optional block; older files do not have it
-    }
+    h.lazer = readScoreInfo(bytes, h);
 
     // frames "w|x|y|z,": w = delta ms, z = buttons (1 = left, 2 = right, 4/8 = keys (stable), 16 = smoke)
     const parts = text.split(',');
@@ -400,6 +407,7 @@
   exports.lzmaDecompress = lzmaDecompress;
   exports.readHeader = readHeader;
   exports.parseOsr = parseOsr;
+  exports.readScoreInfo = readScoreInfo;
   exports.looksLikeOsr = looksLikeOsr;
   exports.modList = modList;
   exports.MODS = MODS;

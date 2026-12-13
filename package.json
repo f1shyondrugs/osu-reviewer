@@ -1,7 +1,7 @@
 {
   "name": "osu-reviewer",
   "productName": "osu! Reviewer",
-  "version": "1.7.0-beta.9",
+  "version": "1.7.0-beta.10",
   "description": "Live osu! beatmap view (tab, second monitor or overlay) and replay analysis – overflick, timing, slider breaks, progress and a practice plan. Windows, Linux, macOS.",
   "main": "app/main.js",
   "private": true,

@@ -30,5 +30,10 @@ check('last circle 70 ms early', Math.abs(byIdx(6).off + 70) < 1 && byIdx(6).res
 check('aim-miss tip present', res.tips.some((t) => t.id === 'aimmiss'), res.tips.map((t) => t.id));
 check('slider-break tip present', res.tips.some((t) => t.id === 'sliderbreak'), res.tips.map((t) => t.id));
 
+// accuracy like osu!lazer shows it: slider ticks (30) and slider ends (150) count, not only 300/100/50/miss
+const acc = A.lazerAccuracy({ statistics: { great: 9, ok: 1, large_tick_hit: 4, slider_tail_hit: 2 }, maximum_statistics: { great: 10, large_tick_hit: 4, slider_tail_hit: 2 } });
+check('lazer accuracy includes ticks and ends', Math.abs(acc - 3220 / 3420) < 1e-9, acc);
+check('no score info in a replay without the lazer block', R.readScoreInfo(fs.readFileSync(path.join(dir, 'synth.osr'))) === null);
+
 console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
 process.exit(failed ? 1 : 0);

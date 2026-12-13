@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const R = require('./replay.js');
+const { lazerAccuracy } = require('./analysis.js');
 
 const MAX_FILE = 8 * 1024 * 1024;
 
@@ -92,7 +93,7 @@ class Library {
     if (!this.cacheFile) return;
     try {
       const c = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8'));
-      if (c && c.v === 2) {
+      if (c && c.v === 3) {
         for (const [p, s] of c.seen || []) this.seen.set(p, s);
         for (const [k, m] of c.maps || []) this.maps.set(k, m);
         for (const e of c.replays || []) this.replays.set(e.id, e);
@@ -104,7 +105,7 @@ class Library {
   saveCache() {
     if (!this.cacheFile) return;
     try {
-      const c = { v: 2, seen: [...this.seen], maps: [...this.maps], replays: [...this.replays.values()] };
+      const c = { v: 3, seen: [...this.seen], maps: [...this.maps], replays: [...this.replays.values()] };
       fs.writeFileSync(this.cacheFile, JSON.stringify(c));
     } catch (e) {
       this.log('library-cache-failed', { msg: String(e && e.message) });
@@ -187,15 +188,20 @@ class Library {
       const head = readHead(p, 1024);
       if (head && R.looksLikeOsr(head)) {
         try {
-          const h = R.readHeader(head.length >= 1024 ? fs.readFileSync(p) : head);
+          const buf = head.length >= 1024 ? fs.readFileSync(p) : head;
+          const h = R.readHeader(buf);
           if (h.mode === 0) {
             k = 'osr';
             const id = crypto.createHash('sha1').update(p).digest('hex').slice(0, 16);
             const n = h.n300 + h.n100 + h.n50 + h.nMiss;
+            // accuracy and rank exactly as osu!lazer shows them (slider ticks and ends count);
+            // the plain 300/100/50 formula is only right for stable replays
+            const info = R.readScoreInfo(buf, h);
             this.replays.set(id, {
               id, path: p, mtimeMs: st.mtimeMs, size: st.size, md5: h.beatmapMd5, player: h.player, date: h.timestamp,
               mods: R.modList(h.mods), n300: h.n300, n100: h.n100, n50: h.n50, miss: h.nMiss, combo: h.maxCombo,
-              acc: n ? (300 * h.n300 + 100 * h.n100 + 50 * h.n50) / (300 * n) : 0,
+              acc: lazerAccuracy(info) || (n ? (300 * h.n300 + 100 * h.n100 + 50 * h.n50) / (300 * n) : 0),
+              rank: info && typeof info.rank === 'string' ? info.rank : '',
             });
           }
         } catch (e) {
