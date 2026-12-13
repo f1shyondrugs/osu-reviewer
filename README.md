@@ -35,7 +35,8 @@ Free, open source, for **osu!lazer**. Runs on Windows, Linux and macOS.
    | System | File | Note |
    |---|---|---|
    | Windows | `…-setup-win-x64.exe` | one click install · or `…-portable-win-x64.exe` without install |
-   | Linux | `…-linux-x86_64.AppImage` | `chmod +x`, then start it |
+   | Linux | `…-linux-x86_64.AppImage` | `chmod +x`, then start it (tosu included) |
+   | Linux (Flatpak) | `…-linux-x86_64.flatpak` | `flatpak install --user <file>` · live view needs tosu running on your system |
    | macOS | `…-mac-arm64.dmg` (Apple Silicon) / `…-mac-x64.dmg` (Intel) | no live view on macOS (see FAQ) |
 
 2. **Start it, then play osu! as usual.** It runs in the background and never takes focus from the game.
