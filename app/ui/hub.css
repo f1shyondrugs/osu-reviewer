@@ -64,11 +64,18 @@ button, input, select { font: inherit; color: inherit; }
 .iconBtn { border: 0; background: var(--bg2); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: var(--fg2);
   transition: background .2s var(--ease), transform .2s var(--spring), color .2s; }
 .iconBtn:hover { background: var(--bg3); color: var(--fg); transform: rotate(30deg); }
-.menu { position: absolute; right: 16px; top: 54px; width: 300px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 8px;
+.menu { position: absolute; right: 16px; top: 62px; width: 300px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 8px;
   box-shadow: var(--shadow); transform-origin: top right; animation: pop .28s var(--spring); }
 .menu label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 10px; cursor: pointer; }
 .menu label:hover { background: var(--bg3); }
 .menu small { display: block; color: var(--mut); }
+.menu { max-height: calc(100vh - 70px); overflow-y: auto; box-sizing: border-box; width: 320px; }
+.menu h5 { margin: 8px 10px 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+.menu h5:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
+.menuNote { margin: 0 10px 6px; font-size: 11.5px; line-height: 1.45; color: var(--mut); }
+.menu label.sub { padding-top: 4px; padding-bottom: 4px; color: var(--fg2); font-size: 13px; }
+.menu label.hidden { display: none; }
+.menu select { background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font: inherit; }
 @keyframes pop { from { opacity: 0; transform: scale(.92) translateY(-6px); } }
 
 /* switches */
@@ -528,3 +535,17 @@ select.sel { background: var(--bg2); border: 1px solid var(--line); border-radiu
 .zoomBox .ic { width: 15px; height: 15px; }
 #viewer.zoomed { cursor: grab; }
 #viewer.zoomed.grabbing { cursor: grabbing; }
+
+/* practice: For you / General */
+.ptabs, .gLevels { display: flex; gap: 6px; align-items: center; }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; flex: none; }
+.gen { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; }
+.pcard.guide { overflow: auto; }
+.gHead { display: flex; gap: 12px; align-items: flex-start; }
+.gHead h2 { margin: 0 0 4px; }
+.gHead p { margin: 0; color: var(--fg2); }
+.pcard.guide .drills { font-size: 14px; gap: 9px; }
+.pcard.guide .goal { margin: 0; color: var(--fg2); }
+.pcard.guide .pSec { margin-top: 20px; }
+.gLevels { margin-bottom: 10px; flex-wrap: wrap; }
+.gLevels .mut { margin-left: auto; font-size: 12px; }

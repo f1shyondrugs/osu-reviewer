@@ -62,6 +62,25 @@ check('ptrace_scope 0 is fine', linux.ptraceBlocked(proc) === false);
 
 // Linux: new replays in osu!lazer's file store are found by polling (no recursive fs.watch)
 (async () => {
+  // pp counter: run pp from tosu, total from the profile page, gain counted from the first total
+  const { PpTracker } = require('../app/pp.js');
+  const { profilePp } = require('../app/online.js');
+  check('total pp read from the profile page', profilePp('<div data-initial-data="{&quot;user&quot;:{&quot;statistics&quot;:{&quot;pp&quot;:1185.4}}}"></div>') === 1185.4);
+  const totals = [1000.2, 1012.9];
+  const tracker = new PpTracker({ fetchTotal: () => Promise.resolve(totals.shift()), delays: [1] });
+  const msg = (name, pp) => ({ state: { name }, profile: { id: 7, pp: 990 }, play: { pp: { current: pp, fc: 120 } }, resultsScreen: { pp: { current: pp, fc: pp } } });
+  let v = tracker.update(msg('selectPlay', 0));
+  check('pp counter hidden outside a play', v.active === false && v.total === 990, v);
+  await new Promise((r) => setTimeout(r, 5));
+  v = tracker.update(msg('play', 87.6));
+  check('pp counter shows run, if-FC and total', v.active && v.now === 88 && v.fc === 120 && v.total === 1000 && v.gain === 0, v);
+  tracker.update(msg('resultScreen', 95));
+  await new Promise((r) => setTimeout(r, 30));
+  v = tracker.update(msg('resultScreen', 95));
+  check('total and gain refreshed after the play', v.result && v.total === 1013 && v.gain === 13, v);
+  const { FIT } = require('../app/practice.js');
+  const db = require('../app/data/practice-maps.json').maps;
+  for (const id of ['alternating', 'bursts', 'speed']) check('practice maps exist for ' + id, db.filter((m) => m.st >= 4 && m.st <= 5 && FIT[id].ok(m.f, m.st)).length >= 20);
   const files = path.join(tmp, 'osu', 'files');
   fs.mkdirSync(path.join(files, 'a', 'ab'), { recursive: true });
   process.env.OSU_REVIEWER_OSU_DIR = path.join(tmp, 'osu');

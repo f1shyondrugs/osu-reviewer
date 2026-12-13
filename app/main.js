@@ -9,6 +9,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const linux = require('./linux.js');
+const { PpTracker } = require('./pp.js');
 const { Library } = require('./library.js');
 const { Online, SummaryStore, MediaIndex, fileResponse } = require('./online.js');
 const { DiscordPresence } = require('./discord.js');
@@ -63,6 +64,8 @@ const DEFAULT_HOTKEYS = {
 let settings = {
   showWindow: true,
   showOverlay: false,
+  ppOverlay: false,
+  ppCorner: 'ml',
   windowDisplayId: null,
   overlayDisplayId: null,
   windowBounds: null,
@@ -287,6 +290,68 @@ function cycleDisplay(kind) {
   toast((kind === 'overlay' ? 'Overlay: ' : 'Live window: ') + displayLabel(next, list.indexOf(next)));
 }
 
+// ------------------------------------------------------------ pp counter
+// A small click-through card on the osu! monitor, only there while a play or its result is on screen.
+const PP_SIZE = { width: 232, height: 104 };
+const PP_CORNERS = { tl: [0, 0.12], ml: [0, 0.5], bl: [0, 0.82], tr: [1, 0.2], mr: [1, 0.5], br: [1, 0.82] };
+let ppWin = null;
+let ppTracker = null;
+let ppLast = null;
+function ppBounds() {
+  const b = displayFor('overlay').bounds;
+  const c = PP_CORNERS[settings.ppCorner] || PP_CORNERS.ml;
+  return {
+    x: Math.round(b.x + 12 + c[0] * (b.width - PP_SIZE.width - 24)),
+    y: Math.round(b.y + c[1] * (b.height - PP_SIZE.height)),
+    width: PP_SIZE.width,
+    height: PP_SIZE.height,
+  };
+}
+function syncPp() {
+  if (!settings.ppOverlay) {
+    if (ppWin && !ppWin.isDestroyed()) ppWin.destroy();
+    ppWin = null;
+    return;
+  }
+  if (!ppLast || !ppLast.active) {
+    if (ppWin && !ppWin.isDestroyed() && ppWin.isVisible()) ppWin.hide();
+    return;
+  }
+  if (!ppWin || ppWin.isDestroyed()) {
+    ppWin = new BrowserWindow(Object.assign(ppBounds(), {
+      show: false, transparent: true, frame: false, focusable: false, skipTaskbar: true, resizable: false,
+      hasShadow: false, fullscreenable: false, minimizable: false, maximizable: false, title: 'osu! Reviewer PP', icon: appIcon(),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    }));
+    ppWin.setIgnoreMouseEvents(true);
+    ppWin.setAlwaysOnTop(true, 'screen-saver');
+    if (process.platform === 'darwin') ppWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    ppWin.webContents.once('did-finish-load', () => ppLast && ppWin && !ppWin.isDestroyed() && ppWin.webContents.send('pp', ppLast));
+    ppWin.loadFile(path.join(__dirname, 'pp.html'));
+  }
+  if (!ppWin.isVisible()) {
+    ppWin.setBounds(ppBounds());
+    ppWin.showInactive();
+  }
+  if (!ppWin.webContents.isLoading()) ppWin.webContents.send('pp', ppLast);
+}
+function onPp(j) {
+  if (!ppTracker) ppTracker = new PpTracker({ fetchTotal: (id) => (online ? online.userPp(id) : Promise.resolve(null)) });
+  ppLast = ppTracker.update(j);
+  syncPp();
+  return ppLast;
+}
+function setPp(patch) {
+  if (typeof patch.ppOverlay === 'boolean') settings.ppOverlay = patch.ppOverlay;
+  if (PP_CORNERS[patch.ppCorner]) {
+    settings.ppCorner = patch.ppCorner;
+    if (ppWin && !ppWin.isDestroyed()) ppWin.setBounds(ppBounds());
+  }
+  saveSettings();
+  syncPp();
+  buildTray();
+}
+
 // ------------------------------------------------------------ tray + icon
 let iconCache = null;
 function appIcon() {
@@ -333,6 +398,7 @@ function buildTray() {
       { type: 'separator' },
       { label: 'Separate live window', type: 'checkbox', checked: !!settings.showWindow, accelerator: hk.window, click: () => toggleView('window') },
       { label: 'Overlay', type: 'checkbox', checked: !!settings.showOverlay, accelerator: hk.overlay, click: () => toggleView('overlay') },
+      { label: 'PP counter', type: 'checkbox', checked: !!settings.ppOverlay, click: () => setPp({ ppOverlay: !settings.ppOverlay }) },
       { label: 'Live window on …', submenu: sub('window') },
       { label: 'Overlay on …', submenu: sub('overlay') },
       { type: 'separator' },
@@ -436,6 +502,11 @@ function createAnaWin() {
   if (ARGS['ana-slow']) {
     const sec = parseFloat(ARGS['ana-slow']) || 6;
     win.webContents.on('did-finish-load', () => win.webContents.insertCSS('.view.on, .view .img, .rvHero .img { transition-duration: ' + sec + 's !important; } .view.on, .view.on * { animation-duration: ' + sec + 's !important; }'));
+  }
+  // test hook: --ana-click='<selector>;;<selector>' clicks through the page before a screenshot
+  if (typeof ARGS['ana-click'] === 'string') {
+    win.webContents.once('did-finish-load', () => ARGS['ana-click'].split(';;').forEach((sel, i) =>
+      setTimeout(() => !win.isDestroyed() && win.webContents.executeJavaScript('(document.querySelector(' + JSON.stringify(sel) + ') || { click() {} }).click()'), 4000 + i * 1500)));
   }
   win.loadFile(path.join(__dirname, 'analysis.html'));
   anaWin = win;
@@ -646,6 +717,7 @@ function onTosuMessage(text, recv) {
     state: String((j.state && j.state.name) || ''),
     client: String(j.client || ''),
     mods: { name: String(m.name || ''), array: Array.isArray(m.array) ? m.array : [], rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1 },
+    pp: onPp(j),
   };
   broadcast('tosu', tosu.last);
 }
@@ -833,6 +905,12 @@ ipcMain.handle('tosu:allow', () => new Promise((resolve) => {
 }));
 
 function watchdog() {
+  if (ARGS['fake-pp']) {
+    // test hook: the PP counter with made-up numbers
+    settings.ppOverlay = true;
+    ppLast = { active: true, result: false, now: 187, fc: 243, total: 4321, gain: 12 };
+    return syncPp();
+  }
   if (ARGS['fake-ptrace']) {
     // test hook: show the Linux ptrace help on any system
     tosu.last = { connected: true, osu: false, ptrace: true };
@@ -843,8 +921,12 @@ function watchdog() {
     if (tosu.last.connected) log('tosu-lost', {});
     tosu.last = { connected: false };
     broadcast('tosu', tosu.last);
+    ppLast = null;
+    syncPp();
   } else if (nowAbs() - tosu.lastGood > 2500) {
     tosu.last = { connected: true, osu: false, ptrace: ptraceHint() };
+    ppLast = null;
+    syncPp();
     broadcast('tosu', tosu.last);
   }
 }
@@ -900,7 +982,7 @@ function startDemo() {
 // ----------------------------------------------------------- test helpers
 async function takeShots(tag) {
   const base = path.resolve(String(ARGS.shot));
-  const all = Object.assign({}, wins, { analysis: anaWin });
+  const all = Object.assign({}, wins, { analysis: anaWin, pp: ppWin });
   for (const mode of Object.keys(all)) {
     const w = all[mode];
     if (!w || w.isDestroyed() || !w.isVisible()) continue;
@@ -965,6 +1047,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   ipcMain.handle('ana:init', () => ({
     autoAnalysis: settings.autoAnalysis !== false, onlineInfo: settings.onlineInfo !== false, hotkey: settings.hotkeys.analysis,
+    ppOverlay: !!settings.ppOverlay, ppCorner: settings.ppCorner,
     testTip: ARGS['ana-tip'] !== undefined ? parseInt(ARGS['ana-tip'], 10) || 0 : null, // test hook: auto-play an example
     tour: !!ARGS['ana-tour'], // test hook: visit all views
     testOpts: !!ARGS['ana-opts'], // test hook: open the viewer settings
@@ -1045,6 +1128,7 @@ if (!app.requestSingleInstanceLock()) {
     updatePresence();
   });
   ipcMain.on('ana:settings', (_e, p) => {
+    if (p && (typeof p.ppOverlay === 'boolean' || typeof p.ppCorner === 'string')) setPp(p);
     if (p && typeof p.discord === 'boolean') {
       settings.discord = p.discord;
       saveSettings();

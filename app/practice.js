@@ -24,6 +24,10 @@ const FIT = {
   // high OD for its star level, mostly circles, few jumps/streams: clean timing practice
   accuracy: { ok: (f, st) => f.od >= Math.min(8, 3.5 + (st || 4)) && f.j <= 0.45 && f.sr <= 0.3 && f.sl <= 0.6, fit: (f, st) => 0.55 * clamp01((f.od - (2.5 + (st || 4))) / 3) + 0.25 * (1 - f.sl) + 0.2 * clamp01(f.dn / 4), key: (f) => 'OD ' + f.od + ' · circles ' + Math.round((1 - f.sl) * 100) + '%' },
   reading: { ok: (f) => f.ar <= 8.5 && f.dn >= 2, fit: (f) => 0.6 * clamp01((9.3 - f.ar) / 2.5) + 0.4 * clamp01((f.dn - 1.5) / 3), key: (f) => 'AR ' + f.ar + ' · ' + f.dn.toFixed(1) + ' notes/s' },
+  // skills only the General tab asks for
+  alternating: { ok: (f) => f.j >= 0.18 && f.bpm >= 140 && f.bpm <= 200 && f.sl <= 0.5, fit: (f) => 0.6 * clamp01(f.j / 0.5) + 0.4 * clamp01((f.dn - 2) / 3), key: (f) => f.bpm + ' BPM · jumps ' + Math.round(f.j * 100) + '%' },
+  bursts: { ok: (f) => f.bu >= 0.08 && f.sr <= 0.2, fit: (f) => 0.8 * clamp01(f.bu / 0.3) + 0.2 * clamp01((f.bpm - 140) / 80), key: (f) => 'bursts ' + Math.round(f.bu * 100) + '%' },
+  speed: { ok: (f) => f.bpm >= 190 && (f.sr + f.bu >= 0.1 || f.j >= 0.2), fit: (f) => 0.5 * clamp01((f.bpm - 180) / 60) + 0.5 * clamp01((f.sr + f.bu + f.j) / 0.6), key: (f) => f.bpm + ' BPM' },
   sliders: { ok: (f) => f.sl >= 0.45, fit: (f) => 0.5 * clamp01((f.sl - 0.35) / 0.4) + 0.5 * clamp01(f.sc / 0.6), key: (f) => 'sliders ' + Math.round(f.sl * 100) + '% · ' + Math.round(f.sc * 100) + '% tricky' },
 };
 const SRC_NAME = {

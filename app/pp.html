@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>osu! Reviewer PP</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  .card { margin: 6px; padding: 10px 14px 11px; border-radius: 14px; background: rgba(16, 11, 15, .82); border: 1px solid rgba(255, 102, 171, .35); color: #fff; }
+  .now { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+  .now b { font-size: 34px; line-height: 1; font-weight: 800; }
+  .now span { font-size: 15px; font-weight: 700; color: #ff66ab; }
+  .now em { margin-left: auto; font-style: normal; font-size: 12.5px; color: #b9aeb5; }
+  .now em i { font-style: normal; color: #fff; font-weight: 700; }
+  .total { display: flex; gap: 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, .1); font-size: 12.5px; color: #b9aeb5; font-variant-numeric: tabular-nums; }
+  .total b { color: #fff; margin-left: auto; }
+  .total i { font-style: normal; font-weight: 700; color: #88e55c; }
+  .total i.down { color: #ff7b7b; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="now"><b id="now">0</b><span>pp</span><em id="fcBox">if FC <i id="fc">0</i></em></div>
+  <div class="total">Total<b id="total">–</b><i id="gain"></i></div>
+</div>
+<script src="pp-ui.js"></script>
+</body>
+</html>

@@ -31,6 +31,26 @@
     sliders: ['Hold every slider until its end and keep the cursor on the ball.', 'Slider-heavy maps: follow the ball, do not cut corners.', 'Watch the purple marks in the replay viewer to see where you let go.'],
     stamina: ['Longer stream maps 0.5★ below your level, full runs without quitting.', 'Relax your hand – tension costs stamina.', 'Do 2–3 stamina runs per session, not more.'],
   };
+  // General tab: what each basic skill is and how to train it. min = lowest star rating that has such maps.
+  const SKILLS = [
+    { id: 'jumps', name: 'Aim', icon: 'crosshair', what: 'Jumps: moving fast to the next circle and stopping on it.', how: ['Look at the next circle, not at your cursor.', 'Stop on the circle, then click. Do not swing through it.', 'Play jump maps a bit below your level and aim for the centre.', 'Keep your sensitivity or tablet area the same for weeks.'], goal: 'You pass three different maps with 95 % or more.' },
+    { id: 'alternating', name: 'Alternating', icon: 'keyboard', what: 'Using both keys in turn, so each finger does only half of the work.', how: ['Alternate every note, the slow parts too.', 'Start below your level and keep an even beat.', 'Start each pattern with the same finger when you can.', 'If it gets messy, lower the speed instead of mashing.'], goal: 'You finish a map without falling back to one key.' },
+    { id: 'streams', name: 'Streams', icon: 'zap', min: 3.5, what: 'Long runs of close circles, tapped evenly.', how: ['Tap the rhythm on your desk with the music first.', 'Move the cursor smoothly, not from note to note.', 'Begin with a comfortable BPM, then add 5–10 BPM.', 'Stay loose. A tense hand breaks the rhythm.'], goal: 'Your streams stay even to the last note.' },
+    { id: 'bursts', name: 'Finger control', icon: 'hand', min: 2.8, what: 'Short groups of 3, 5 or 7 notes mixed with pauses.', how: ['Count each burst while you play it.', 'Start bursts on your usual finger.', 'Practise the hard part slowed down (Half Time).', 'Pick maps with changing rhythms, not only one pattern.'], goal: 'You hit triples and fives without extra clicks.' },
+    { id: 'speed', name: 'Speed', icon: 'gauge', what: 'Tapping at a high BPM.', how: ['Short maps and bursts first, no long marathons.', 'Keep your fingers close to the keys and move them little.', 'Raise the BPM by 5 once it is clean.', 'Rest between tries. Tired fingers only learn mistakes.'], goal: 'The new BPM feels normal for a whole map.' },
+    { id: 'stamina', name: 'Stamina', icon: 'activity', min: 3.8, what: 'Keeping your tapping and aim stable until the end.', how: ['Warm up for ten minutes first.', 'Play the full map, even after a miss.', 'Two or three hard runs per session are enough.', 'Stop when your hand or arm hurts.'], goal: 'The second half is as accurate as the first.' },
+    { id: 'accuracy', name: 'Accuracy', icon: 'timer', what: 'Clicking exactly on the beat, so you get 300s.', how: ['Listen to the hit sounds.', 'Play high-OD maps below your level and aim for 98 %.', 'Check your unstable rate in the replay.', 'Always early or late? Change the offset in osu!.'], goal: '98 % or more on maps at your level.' },
+    { id: 'reading', name: 'Reading', icon: 'eye', what: 'Seeing the order of the notes, also when the screen is full.', how: ['Play maps with a lower AR than you are used to.', 'Look ahead at the next notes.', 'Play many different maps instead of learning one by heart.', 'Try Hidden once it feels comfortable.'], goal: 'You can sight-read a new map at your level.' },
+    { id: 'sliders', name: 'Sliders', icon: 'spline', what: 'Following sliders and holding them to the end.', how: ['Hold the key until the slider ends.', 'Stay on the ball, above all on long and fast sliders.', 'Watch for reverse arrows.', 'Play slider-heavy maps below your level.'], goal: 'No slider breaks for a whole map.' },
+  ];
+  const LEVELS = [['easy', 'Easier', -1.1, -0.35], ['mine', 'Your level', -0.4, 0.3], ['hard', 'Harder', 0.25, 1]];
+  const pref = (k, d) => { try { return localStorage.getItem('practice.' + k) || d; } catch (e) { return d; } };
+  const keep = (k, v) => { try { localStorage.setItem('practice.' + k, v); } catch (e) { /* private mode */ } };
+  let tab = pref('tab', 'you');
+  let skill = pref('skill', 'jumps');
+  let level = 'mine';
+  const general = new Map(); // request key -> list of maps ('' error entry while offline)
+
   const ICON = { jumps: 'crosshair', streams: 'zap', reading: 'eye', accuracy: 'timer', sliders: 'spline', stamina: 'activity' };
 
   // ------------------------------------------------------------ profile
@@ -104,26 +124,37 @@
   function render(ctx) {
     const el = $('v-practice');
     const pr = profile(ctx);
-    const head = (sub) => '<div class="phead"><h1>Practice</h1><span class="sub">' + sub + '</span><span class="sp"></span>' +
+    const tabs = '<div class="ptabs">' + [['you', 'For you'], ['general', 'General']].map(([id, label]) =>
+      '<button class="chip' + (tab === id ? ' on' : '') + '" data-ptab="' + id + '">' + label + '</button>').join('') + '</div>';
+    const head = (sub) => '<div class="phead"><h1>Practice</h1>' + tabs + '<span class="sub">' + sub + '</span><span class="sp"></span>' +
       '<button class="btn" id="prRefresh" title="Show the next training maps from the list">' + U.icon('refresh-cw') + 'Other maps</button></div>';
+    const wire = () => {
+      for (const b of el.querySelectorAll('[data-ptab]')) b.onclick = () => {
+        tab = b.dataset.ptab;
+        keep('tab', tab);
+        render(ctx);
+      };
+      $('prRefresh').onclick = () => {
+        round++;
+        maps = null;
+        error = '';
+        render(ctx);
+      };
+    };
+    if (tab === 'general') return renderGeneral(ctx, el, head, wire, pr);
     if (!pr) {
-      el.innerHTML = head('your training plan') + emptyBox('No plays analysed yet', 'Play a few maps – your plan builds itself from your replays.');
-      return;
+      el.innerHTML = head('your training plan') + emptyBox('No plays analysed yet', 'Play a few maps – your plan builds itself from your replays. Until then, try the General tab.');
+      return wire();
     }
     if (!pr.focus.length) {
       el.innerHTML = head('plan from your last ' + pr.plays + ' plays') + emptyBox('Nothing stands out', 'No clear weakness in your recent plays – push your star rating a little.');
-      return;
+      return wire();
     }
     const key = JSON.stringify(pr.focus.map((f) => [f.cat, f.window]));
     el.innerHTML = head('plan from your last ' + pr.plays + ' plays · your level ' + pr.level.toFixed(2) + '★ (median of passes with ≥ 85 %)') +
       '<div class="plan grow stagger">' + pr.focus.map((f, i) => card(f, i)).join('') + '</div>';
     for (const b of el.querySelectorAll('[data-example]')) b.onclick = () => ctx.openReplay(b.dataset.example);
-    $('prRefresh').onclick = () => {
-      round++;
-      maps = null;
-      error = '';
-      render(ctx);
-    };
+    wire();
     U.loadCovers(el);
     if (maps && maps.key === key) fillMaps(pr);
     else if (!loading) loadMaps(ctx, pr, key);
@@ -172,8 +203,53 @@
     } else maps = { key, cats: res.cats || {} };
     if (ctx.isActive()) fillMaps(pr);
   }
+  function renderGeneral(ctx, el, head, wire, pr) {
+    const sk = SKILLS.find((s) => s.id === skill) || SKILLS[0];
+    const mine = pr ? pr.level : 3;
+    const range = (id) => {
+      const l = LEVELS.find((x) => x[0] === id);
+      const lo = Math.max(sk.min || 0.5, round1(mine + l[2]));
+      return [lo, Math.max(round1(mine + l[3]), round1(lo + 0.7))];
+    };
+    const win = range(level);
+    el.innerHTML = head('the basics · pick a skill') +
+      '<div class="skills">' + SKILLS.map((s) => '<button class="chip' + (s === sk ? ' on' : '') + '" data-skill="' + s.id + '">' + U.icon(s.icon) + esc(s.name) + '</button>').join('') + '</div>' +
+      '<div class="gen grow"><div class="card pcard guide"><div class="gHead"><span class="pIco">' + U.icon(sk.icon) + '</span><div><h2>' + esc(sk.name) + '</h2><p>' + esc(sk.what) + '</p></div></div>' +
+      '<div class="pSec">' + U.icon('list-checks') + 'How to practise</div><ul class="drills">' + sk.how.map((d) => '<li>' + U.icon('check') + '<span>' + esc(d) + '</span></li>').join('') + '</ul>' +
+      '<div class="pSec">' + U.icon('trophy') + 'Move up when</div><p class="goal">' + esc(sk.goal) + '</p></div>' +
+      '<div class="card pcard gMaps"><div class="gLevels">' + LEVELS.map((l) => '<button class="chip' + (level === l[0] ? ' on' : '') + '" data-level="' + l[0] + '">' + l[1] + '</button>').join('') +
+      '<span class="mut">' + win[0].toFixed(1) + '–' + win[1].toFixed(1) + '★' + (sk.min && win[0] === sk.min ? ' · such maps start here' : '') + '</span></div>' +
+      '<div class="pmaps" data-general><div class="mut">Finding maps …</div></div></div></div>';
+    wire();
+    for (const b of el.querySelectorAll('[data-skill]')) b.onclick = () => {
+      skill = b.dataset.skill;
+      keep('skill', skill);
+      level = 'mine';
+      round = 0;
+      render(ctx);
+    };
+    for (const b of el.querySelectorAll('[data-level]')) b.onclick = () => {
+      level = b.dataset.level;
+      round = 0;
+      render(ctx);
+    };
+    const key = [sk.id, win[0], win[1], round].join('|');
+    const box = el.querySelector('[data-general]');
+    const show = (res) => {
+      if (res.list.length) fillList(box, res.list);
+      else box.innerHTML = '<div class="mut">' + esc(res.error || 'No such maps at this level. Try Harder.') + '</div>';
+    };
+    if (general.has(key)) return show(general.get(key));
+    if (!api || !api.practiceMaps) return;
+    api.practiceMaps({ cats: [{ id: sk.id, lo: win[0], hi: win[1], n: 20, offset: round }], played: ctx.played }).then((r) => {
+      const res = r && r.ok ? { list: (r.cats || {})[sk.id] || [] } : { list: [], error: 'Could not load the maps.' };
+      if (r && r.ok) general.set(key, res);
+      // only if the same selection is still on screen
+      if (box.isConnected) show(res);
+    });
+  }
   function fillMaps(pr) {
-    for (const box of document.querySelectorAll('#v-practice .pmaps')) {
+    for (const box of document.querySelectorAll('#v-practice .pmaps[data-cat]')) {
       if (loading) continue;
       const list = (maps && maps.cats[box.dataset.cat]) || [];
       if (!list.length) {
@@ -182,6 +258,10 @@
       }
       const cnt = document.querySelector('#v-practice [data-count-for="' + box.dataset.cat + '"]');
       if (cnt) cnt.textContent = list.length + (list[0] && list[0].curated ? ' from community lists' : ' found');
+      fillList(box, list);
+    }
+  }
+  function fillList(box, list) {
       box.innerHTML = list.map((m, i) => {
         const f = m.feat || {};
         const meta = [(f.bpm || '?') + ' BPM', U.dur((f.length || m.length || 0) * 1000)];
@@ -211,7 +291,6 @@
           }
         };
       }
-    }
   }
   function emptyBox(title, text) {
     return '<div class="empty"><div>' + U.icon('target', 'big') + '<h1>' + esc(title) + '</h1><p class="sub">' + esc(text) + '</p></div></div>';

@@ -762,6 +762,12 @@
       if (!$('menu').contains(e.target)) $('menu').classList.add('hidden');
     });
     $('optAuto').onchange = () => api && api.setAnaSettings({ autoAnalysis: $('optAuto').checked });
+    $('optPp').onchange = () => {
+      if (api) api.setAnaSettings({ ppOverlay: $('optPp').checked });
+      $('ppPosRow').classList.toggle('hidden', !$('optPp').checked);
+      U.toast($('optPp').checked ? 'PP counter shows while you play' : 'PP counter off');
+    };
+    $('optPpCorner').onchange = () => api && api.setAnaSettings({ ppCorner: $('optPpCorner').value });
     $('optDiscord').onchange = () => {
       if (api) api.setAnaSettings({ discord: $('optDiscord').checked });
       U.toast($('optDiscord').checked ? 'Discord status on' : 'Discord status off');
@@ -828,6 +834,9 @@
     api.onAnaOpen((d) => handleOpen(d));
     S.init = await api.anaInit();
     $('optAuto').checked = !!(S.init && S.init.autoAnalysis);
+    $('optPp').checked = !!(S.init && S.init.ppOverlay);
+    $('optPpCorner').value = (S.init && S.init.ppCorner) || 'ml';
+    $('ppPosRow').classList.toggle('hidden', !$('optPp').checked);
     $('optOnline').checked = !(S.init && S.init.onlineInfo === false);
     $('optDiscord').checked = !(S.init && S.init.discord === false);
     if (S.init && typeof S.init.testTip === 'number') RV.testTip = S.init.testTip;

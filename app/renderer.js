@@ -804,6 +804,9 @@
       if (S.viewAr > 0) parts.push('Preview AR ' + S.viewAr);
       if (S.offsetMs) parts.push('Offset ' + (S.offsetMs > 0 ? '+' : '') + S.offsetMs + ' ms');
     }
+    const pp = info && info.pp;
+    if (pp && pp.active) parts.push(pp.now + 'pp' + (!pp.result && pp.fc > pp.now ? ' (FC ' + pp.fc + ')' : ''));
+    if (pp && pp.total) parts.push('total ' + pp.total.toLocaleString('en-US') + 'pp' + (pp.gain ? ' (' + (pp.gain > 0 ? '+' : '') + pp.gain + ')' : ''));
     const st = statusText();
     if (st) parts.push(st);
     else if (clock.paused) parts.push('paused');

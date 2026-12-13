@@ -96,8 +96,17 @@
   </main>
 </div>
 <div class="menu hidden" id="menu">
+  <h5>In game</h5>
+  <label><span>PP counter<small>this run, if-FC and your total pp on top of osu!</small></span><input type="checkbox" class="sw" id="optPp"></label>
+  <label class="sub hidden" id="ppPosRow">Position<select id="optPpCorner">
+    <option value="tl">Top left</option><option value="ml">Middle left</option><option value="bl">Bottom left</option>
+    <option value="tr">Top right</option><option value="mr">Middle right</option><option value="br">Bottom right</option>
+  </select></label>
   <label>Open analysis after every play<input type="checkbox" class="sw" id="optAuto"></label>
+  <h5>Discord</h5>
   <label><span>Show in Discord status<small>what you play / analyse, with a link to osu! Reviewer</small></span><input type="checkbox" class="sw" id="optDiscord"></label>
+  <p class="menuNote">Want only this status? Turn off osu!'s own: osu! → Settings → Online → Discord Rich Presence → Off.</p>
+  <h5>Data</h5>
   <label><span>Load covers &amp; star ratings<small>from assets.ppy.sh / osu.ppy.sh, cached locally</small></span><input type="checkbox" class="sw" id="optOnline"></label>
   <label id="recalc"><span>Re-analyse all replays<small>e.g. after an update</small></span><span data-ic="refresh-cw"></span></label>
 </div>

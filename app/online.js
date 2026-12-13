@@ -11,6 +11,20 @@ const KINDS = new Set(['cover', 'cover@2x', 'card', 'card@2x', 'list', 'list@2x'
 const DAY = 24 * 3600 * 1000;
 const UA = 'osu-reviewer (https://github.com/f1shyondrugs/osu-reviewer)';
 
+// the profile page carries its data as an HTML attribute
+function profilePp(html) {
+  const m = /data-initial-data="([^"]*)"/.exec(String(html));
+  if (!m) return null;
+  const chars = { quot: '"', amp: '&', lt: '<', gt: '>', '#039': "'", '#39': "'" };
+  try {
+    const d = JSON.parse(m[1].replace(/&(quot|amp|lt|gt|#039|#39);/g, (_x, k) => chars[k]));
+    const pp = d.user && d.user.statistics && d.user.statistics.pp;
+    return typeof pp === 'number' ? pp : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 class Online {
   constructor(opts) {
     this.dir = opts.dir;
@@ -99,6 +113,13 @@ class Online {
   }
 
   // star ratings etc. of a beatmap set (cached; unranked sets are refreshed after 3 days)
+  // total pp from the public profile page (never cached: asked only after a play)
+  async userPp(userId) {
+    if (!this.enabled() || !(userId > 1)) return null;
+    const res = await this.fetch('https://osu.ppy.sh/users/' + Math.floor(userId) + '/osu', { headers: { 'User-Agent': UA, Accept: 'text/html' } });
+    return res.ok ? profilePp(await res.text()) : null;
+  }
+
   async setInfo(setId) {
     if (!/^\d{1,9}$/.test(String(setId)) || +setId <= 0) return null;
     const file = path.join(this.setDir, setId + '.json');
@@ -282,4 +303,4 @@ function fileResponse(file, rangeHeader) {
   }
 }
 
-module.exports = { Online, SummaryStore, MediaIndex, fileResponse, KINDS };
+module.exports = { Online, SummaryStore, MediaIndex, fileResponse, KINDS, profilePp };
