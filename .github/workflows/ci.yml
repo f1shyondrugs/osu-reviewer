@@ -15,8 +15,8 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
@@ -34,3 +34,5 @@ jobs:
       - name: tosu setup script (Linux)
         if: runner.os == 'Linux'
         run: bash tools/setup-tosu.sh && test -x tosu/tosu
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

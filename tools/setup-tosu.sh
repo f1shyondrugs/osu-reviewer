@@ -16,7 +16,10 @@ extract() { # zip file, target dir
   elif command -v python3 >/dev/null; then python3 -m zipfile -e "$1" "$2"
   else echo "need unzip, bsdtar or python3 to extract" >&2; exit 1; fi
 }
-JSON="$(curl -fsSL -H 'User-Agent: osu-reviewer' https://api.github.com/repos/tosuapp/tosu/releases/latest)"
+AUTH=()
+# optional: GITHUB_TOKEN avoids GitHub's anonymous API rate limit (e.g. on shared CI machines)
+[ -n "${GITHUB_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN")
+JSON="$(curl -fsSL -H 'User-Agent: osu-reviewer' "${AUTH[@]}" https://api.github.com/repos/tosuapp/tosu/releases/latest)"
 URL="$(printf '%s' "$JSON" | grep -o '"browser_download_url": *"[^"]*tosu-linux-[^"]*\.zip"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
 DIGEST=""
 if command -v python3 >/dev/null; then
