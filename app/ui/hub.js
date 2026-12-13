@@ -34,6 +34,22 @@
     if (!opt.keep) render(view);
     if (view === 'replay' && RV.resize) requestAnimationFrame(() => RV.resize());
     if (view === 'live' && window.LiveHost.resize) requestAnimationFrame(() => window.LiveHost.resize());
+    if (view !== 'replay') sendPresence(view);
+  }
+  // Discord status: what the reviewer is showing (the main process decides what to publish)
+  function sendPresence(view, extra) {
+    if (!api || !api.setPresence) return;
+    const sums = Object.values(S.sums || {});
+    const accs = sums.filter((s) => typeof s.acc === 'number').map((s) => s.acc);
+    const p = Object.assign({ view, plays: sums.length, avgAcc: accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null }, extra || {});
+    if (view === 'map') {
+      const set = currentSet();
+      if (set) {
+        p.title = set.title || '';
+        p.setId = set.setId || 0;
+      }
+    }
+    api.setPresence(p);
   }
   window.LiveHost.active = () => S.view === 'live';
   RV.active = () => S.view === 'replay';
@@ -685,6 +701,7 @@
     if (S.view === 'replay') RV.onBack();
   };
   RV.onLoaded = (e, rep, replay) => {
+    if (rep) sendPresence('replay', { title: rep.meta.title, diff: rep.meta.diff, acc: rep.meta.acc, miss: rep.check && rep.check.lazer ? rep.check.lazer.miss : null, combo: rep.meta.combo, setId: (e && e.setId) || 0 });
     if (!e || !e.id || sumOf(e)) return;
     try {
       const map = { title: rep.meta.title, artist: rep.meta.artist, diffName: rep.meta.diff, creator: rep.meta.creator, timingPoints: [], cs: rep.proc.cs, ar: rep.proc.ar, od: rep.meta.od, hp: 5 };
@@ -725,6 +742,10 @@
       if (!$('menu').contains(e.target)) $('menu').classList.add('hidden');
     });
     $('optAuto').onchange = () => api && api.setAnaSettings({ autoAnalysis: $('optAuto').checked });
+    $('optDiscord').onchange = () => {
+      if (api) api.setAnaSettings({ discord: $('optDiscord').checked });
+      U.toast($('optDiscord').checked ? 'Discord status on' : 'Discord status off');
+    };
     $('optOnline').onchange = () => {
       if (api) api.setAnaSettings({ onlineInfo: $('optOnline').checked });
       U.toast($('optOnline').checked ? 'Covers & star ratings will be loaded' : 'No more online requests');
@@ -788,6 +809,7 @@
     S.init = await api.anaInit();
     $('optAuto').checked = !!(S.init && S.init.autoAnalysis);
     $('optOnline').checked = !(S.init && S.init.onlineInfo === false);
+    $('optDiscord').checked = !(S.init && S.init.discord === false);
     if (S.init && typeof S.init.testTip === 'number') RV.testTip = S.init.testTip;
     if (S.init && S.init.testOpts) RV.testOpts = true;
     S.sums = (await api.getSummaries()) || {};

@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Library } = require('./library.js');
 const { Online, SummaryStore, MediaIndex, fileResponse } = require('./online.js');
+const { DiscordPresence } = require('./discord.js');
 const { Practice } = require('./practice.js');
 
 // images for the analysis pages (covers / backgrounds) come through this scheme
@@ -23,6 +24,9 @@ for (const a of process.argv.slice(1)) {
 }
 app.setName('osu-trainer'); // keeps the user-data folder of earlier versions
 const REPO_URL = 'https://github.com/f1shyondrugs/osu-reviewer';
+const SITE_URL = 'https://osu.f1shy312.com';
+// Discord application of osu! Reviewer (public id, not a secret); override with OSU_REVIEWER_DISCORD_ID
+const DISCORD_CLIENT_ID = process.env.OSU_REVIEWER_DISCORD_ID || '1581627842704179202';
 if (typeof ARGS['user-data'] === 'string') app.setPath('userData', path.resolve(ARGS['user-data']));
 // the views are almost never the focused window, so they must keep rendering in the background
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -606,6 +610,14 @@ function onTosuMessage(text, recv) {
     tosu.bgSum = sum;
     captureBackground(sum);
   }
+  const pl = j.play || {};
+  tosu.p = {
+    state, setId: +bmap.set || 0, title: String(bmap.title || ''), diff: String(bmap.version || ''),
+    stars: bmap.stats && bmap.stats.stars ? +bmap.stats.stars.total || 0 : 0, acc: typeof pl.accuracy === 'number' ? pl.accuracy : null,
+    combo: pl.combo ? pl.combo.current || 0 : 0, miss: pl.hits ? +pl.hits['0'] || 0 : 0, live, last: bmap.time.lastObject || 0,
+    rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1, mods: String(m.name || '') === 'NM' ? '' : String(m.name || ''), failed: !!pl.failed,
+  };
+  updatePresence();
   tosu.last = {
     connected: true,
     osu: true,
@@ -620,6 +632,60 @@ function onTosuMessage(text, recv) {
     mods: { name: String(m.name || ''), array: Array.isArray(m.array) ? m.array : [], rate: typeof m.rate === 'number' && m.rate > 0 ? m.rate : 1 },
   };
   broadcast('tosu', tosu.last);
+}
+
+// ------------------------------------------------------- Discord status
+let discord = null;
+let hubPresence = null; // what the reviewer shows: { view, title, diff, acc, miss, setId, plays, avgAcc }
+const clip = (s, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function presenceActivity() {
+  const icon = SITE_URL + '/icon.png';
+  const cover = (sid) => (sid > 0 ? 'https://assets.ppy.sh/beatmaps/' + sid + '/covers/list@2x.jpg' : icon);
+  const buttons = [{ label: 'Get osu! Reviewer', url: SITE_URL }, { label: 'GitHub', url: REPO_URL }];
+  const map = (o) => clip(o.title + (o.diff ? ' [' + o.diff + ']' : ''));
+  const p = tosu.p && tosu.last && tosu.last.osu ? tosu.p : null;
+  if (p && p.state === 'play' && p.title) {
+    const bits = [];
+    if (p.stars) bits.push(p.stars.toFixed(2) + '★');
+    if (p.mods) bits.push('+' + p.mods);
+    if (p.acc !== null) bits.push(p.acc.toFixed(2) + '%');
+    bits.push(p.combo + 'x');
+    if (p.miss) bits.push(p.miss + ' miss');
+    const left = Math.max(0, (p.last - p.live) / p.rate);
+    const act = { type: 0, details: map(p), state: clip(bits.join(' · ')), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer – live view' }, buttons };
+    if (left > 0 && !p.failed) act.timestamps = { end: Math.round((Date.now() + left) / 5000) * 5000 };
+    return act;
+  }
+  const hubOpen = anaWin && !anaWin.isDestroyed() && anaWin.isVisible() && !anaWin.isMinimized();
+  if (hubOpen && hubPresence) {
+    const h = hubPresence;
+    if (h.view === 'replay' && h.title) {
+      const bits = [];
+      if (typeof h.acc === 'number') bits.push((h.acc * 100).toFixed(2) + '%');
+      if (typeof h.miss === 'number') bits.push(h.miss + ' miss');
+      if (h.combo) bits.push(h.combo + 'x');
+      return { type: 0, details: clip('Analysing ' + map(h)), state: clip(bits.join(' · ') || 'Replay analysis'), assets: { large_image: cover(h.setId), large_text: clip(h.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons };
+    }
+    const names = { progress: 'Checking their progress', practice: 'Planning practice', maps: 'Browsing maps', map: 'Looking at a map', replays: 'Browsing replays', live: 'Watching the live view' };
+    const stats = [];
+    if (h.plays) stats.push(h.plays + ' plays analysed');
+    if (typeof h.avgAcc === 'number') stats.push('avg ' + (h.avgAcc * 100).toFixed(1) + '%');
+    if (h.view === 'map' && h.title) stats.unshift(clip(h.title, 60));
+    const assets = h.view === 'map' && h.setId > 0
+      ? { large_image: cover(h.setId), large_text: clip(h.title || 'osu! Reviewer'), small_image: icon, small_text: 'osu! Reviewer' }
+      : { large_image: icon, large_text: 'osu! Reviewer' };
+    return { type: 0, details: names[h.view] || 'Reviewing plays', state: clip(stats.join(' · ') || 'osu! replay analysis'), assets, buttons };
+  }
+  if (p && p.title) {
+    const where = p.state === 'selectPlay' ? 'Choosing a map' : p.state === 'resultScreen' ? 'Looking at results' : 'In osu!';
+    return { type: 0, details: where, state: map(p), assets: { large_image: cover(p.setId), large_text: clip(p.title), small_image: icon, small_text: 'osu! Reviewer' }, buttons };
+  }
+  return null;
+}
+function updatePresence() {
+  if (!discord) return;
+  discord.setEnabled(settings.discord !== false);
+  if (settings.discord !== false) discord.set(presenceActivity());
 }
 
 function connectTosu() {
@@ -801,6 +867,7 @@ if (!app.requestSingleInstanceLock()) {
     testTip: ARGS['ana-tip'] !== undefined ? parseInt(ARGS['ana-tip'], 10) || 0 : null, // test hook: auto-play an example
     tour: !!ARGS['ana-tour'], // test hook: visit all views
     testOpts: !!ARGS['ana-opts'], // test hook: open the viewer settings
+    discord: settings.discord !== false, discordAvailable: !!(settings.discordClientId || DISCORD_CLIENT_ID),
   }));
   ipcMain.on('ana:stats', (_e, o) => {
     if (o && typeof o === 'object') log('ana-stats', o);
@@ -865,7 +932,21 @@ if (!app.requestSingleInstanceLock()) {
     return { ok: true, osr: new Uint8Array(osr), osu, md5: e.md5 };
   });
   ipcMain.handle('ana:map', (_e, md5) => mapTextFor(md5));
+  ipcMain.on('ana:presence', (_e, p) => {
+    if (!p || typeof p !== 'object') return;
+    hubPresence = {
+      view: String(p.view || ''), title: String(p.title || '').slice(0, 200), diff: String(p.diff || '').slice(0, 120), setId: +p.setId || 0,
+      acc: typeof p.acc === 'number' ? p.acc : null, miss: typeof p.miss === 'number' ? p.miss : null, combo: +p.combo || 0,
+      plays: +p.plays || 0, avgAcc: typeof p.avgAcc === 'number' ? p.avgAcc : null,
+    };
+    updatePresence();
+  });
   ipcMain.on('ana:settings', (_e, p) => {
+    if (p && typeof p.discord === 'boolean') {
+      settings.discord = p.discord;
+      saveSettings();
+      updatePresence();
+    }
     if (p && typeof p.autoAnalysis === 'boolean') setAutoAnalysis(p.autoAnalysis);
     if (p && typeof p.onlineInfo === 'boolean') {
       settings.onlineInfo = p.onlineInfo;
@@ -885,6 +966,9 @@ if (!app.requestSingleInstanceLock()) {
     online = new Online({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     summaries = new SummaryStore(path.join(app.getPath('userData'), 'summaries.json'));
     media = new MediaIndex(path.join(app.getPath('userData'), 'media.json'));
+    discord = new DiscordPresence({ clientId: String(settings.discordClientId || DISCORD_CLIENT_ID), log });
+    updatePresence();
+    setInterval(updatePresence, 15000); // timers/visibility changes without new tosu data
     practice = new Practice({ dir: app.getPath('userData'), log, fetch: (u, o) => net.fetch(u, o), enabled: () => settings.onlineInfo !== false });
     protocol.handle('reviewer', async (req) => {
       try {

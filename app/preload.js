@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('trainer', {
   practiceGet: (setId) => ipcRenderer.invoke('ana:practice:get', setId),
   openUrl: (url) => ipcRenderer.invoke('ana:open-url', url),
   repoInfo: () => ipcRenderer.invoke('ana:repo'),
+  setPresence: (p) => ipcRenderer.send('ana:presence', p),
   onAnaOpen: (cb) => ipcRenderer.on('ana:open', (_e, d) => cb(d)),
   onAnaNew: (cb) => ipcRenderer.on('ana:new', (_e, d) => cb(d)),
 });
