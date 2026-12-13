@@ -244,6 +244,17 @@
     const e = plays.reduce((a, b) => (b.acc > a.acc ? b : a));
     return { acc: e.acc, rank: U.gradeOf(e) };
   }
+  // best grade you got (S beats an A with higher accuracy); fails only count when there is nothing else
+  const GRADE_ORDER = ['XH', 'X', 'SH', 'S', 'A', 'B', 'C', 'D', 'F'];
+  function bestGradeOf(plays) {
+    const all = plays.map((e) => {
+      const s = sumOf(e);
+      return s ? { acc: s.acc, rank: s.rank, failed: s.failed } : { acc: e.acc, rank: U.gradeOf(e), failed: e.rank === 'F' };
+    });
+    const passed = all.filter((p) => !p.failed);
+    const no = (g) => (GRADE_ORDER.indexOf(g) + 1 || GRADE_ORDER.length + 1);
+    return (passed.length ? passed : all).reduce((a, b) => (no(b.rank) < no(a.rank) || (b.rank === a.rank && b.acc > a.acc) ? b : a));
+  }
   function buildSets(filter) {
     const m = new Map();
     for (const e of S.replays) {
@@ -268,11 +279,13 @@
         d.last = d.plays[d.plays.length - 1].date;
         d.sums = d.plays.map(sumOf).filter(Boolean).sort((a, b) => a.date - b.date);
         d.best = bestOf(d.plays);
+        d.top = bestGradeOf(d.plays);
       }
       set.diffList = [...set.diffs.values()].sort((a, b) => (starsFor(a) || 0) - (starsFor(b) || 0) || a.version.localeCompare(b.version));
       set.plays.sort((a, b) => a.date - b.date);
       set.last = set.plays[set.plays.length - 1].date;
       set.best = bestOf(set.plays);
+      set.top = bestGradeOf(set.plays);
       set.maxStars = Math.max(0, ...set.diffList.map((d) => starsFor(d) || 0));
     }
     return [...m.values()];
@@ -512,7 +525,7 @@
         '<span class="status-chip ' + esc(info ? info.status : '') + '" data-status-set="' + set.setId + '"' + (info && info.status ? '' : ' style="display:none"') + '>' + esc(info ? info.status : '') + '</span>' +
         '<div class="over"><div class="t">' + esc(set.title || 'Unknown map') + '</div><div class="a">' + esc(set.artist) + (set.creator ? ' · mapped by ' + esc(set.creator) : '') + '</div></div></div>' +
         '<div class="mbody"><div class="diffs"><span class="dots">' + set.diffList.map(dotFor).join('') + '</span>' + set.diffList.length + (set.diffList.length === 1 ? ' difficulty · ' + esc(set.diffList[0].version) : ' difficulties') + '</div>' +
-        '<div class="mstats"><span title="Attempts">' + U.icon('history') + set.plays.length + '</span><span title="Best result">' + U.grade(set.best.rank) + U.pct(set.best.acc) + '</span>' +
+        '<div class="mstats"><span title="Attempts">' + U.icon('history') + set.plays.length + '</span><span title="Best grade">' + U.grade(set.top.rank) + '</span><span title="Best accuracy">' + U.icon('target') + U.pct(set.best.acc) + '</span>' +
         '<span title="Last played">' + U.icon('clock') + esc(U.ago(set.last)) + '</span>' + (accs.length > 1 ? '<canvas data-accs="' + accs.map((v) => v.toFixed(2)).join(',') + '"></canvas>' : '') + '</div></div></div>';
     }).join('') + '</div>';
     el.innerHTML = h;
@@ -577,7 +590,8 @@
     let left = '<div class="mapLeft">';
     left += '<div class="grid tiles stagger">' +
       '<div class="card tile" style="--i:0"><div class="k">' + U.icon('history') + 'Attempts</div><div class="v"><span data-count="' + d.plays.length + '">0</span></div><span class="mut">' + sums.filter((s) => !s.failed).length + ' passed</span></div>' +
-      '<div class="card tile" style="--i:1"><div class="k">' + U.icon('trophy') + 'Best</div><div class="v">' + U.grade(d.best.rank, true) + ' <span data-count="' + (d.best.acc * 100).toFixed(2) + '" data-dec="2">0</span><small>%</small></div></div>' +
+      '<div class="card tile" style="--i:1"><div class="k">' + U.icon('trophy') + 'Best accuracy</div><div class="v">' + U.grade(d.best.rank, true) + ' <span data-count="' + (d.best.acc * 100).toFixed(2) + '" data-dec="2">0</span><small>%</small></div>' +
+      (d.top.rank !== d.best.rank ? '<span class="mut">Best grade ' + U.grade(d.top.rank) + ' with ' + U.pct(d.top.acc) + '</span>' : '') + '</div>' +
       '<div class="card tile" style="--i:2"><div class="k">' + U.icon('target') + 'Acc first → last</div><div class="v num" style="font-size:19px">' + U.pct(firstAcc) + ' → ' + U.pct(lastAcc) + '</div>' +
       (sums.length > 1 ? '<span class="trend ' + (lastAcc > firstAcc + 0.003 ? 'better' : lastAcc < firstAcc - 0.003 ? 'worse' : '') + '">' + U.icon(lastAcc >= firstAcc ? 'trending-up' : 'trending-down') + U.signed((lastAcc - firstAcc) * 100, 2) + ' %</span>' : '') + '</div>' +
       '<div class="card tile" style="--i:3"><div class="k">' + U.icon('activity') + 'Avg unstable rate</div><div class="v"><span data-count="' + (urs.length ? mean(urs).toFixed(0) : 'x') + '">–</span></div><span class="mut">' + esc(facts) + '</span></div></div>';
