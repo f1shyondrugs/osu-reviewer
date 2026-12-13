@@ -197,11 +197,11 @@
     try {
       map = P.parseOsu(text);
       reprocess();
-      loadError = map.mode !== 0 ? 'Nur osu!standard-Maps werden angezeigt' : '';
+      loadError = map.mode !== 0 ? 'Only osu!standard maps are shown' : '';
     } catch (e) {
       map = null;
       bm = null;
-      loadError = 'Beatmap konnte nicht gelesen werden';
+      loadError = 'Could not read the beatmap';
     }
   }
 
@@ -232,7 +232,7 @@
       if (token !== loadToken) return;
     }
     loading = false;
-    loadError = 'Beatmap konnte nicht geladen werden';
+    loadError = 'Could not load the beatmap';
   }
 
   function onTosu(d) {
@@ -734,12 +734,12 @@
   }
 
   function statusText() {
-    if (!api && !demo) return 'Keine Datenquelle';
-    if (!connected) return 'Warte auf tosu …';
-    if (osuDown) return 'Warte auf osu! (Spiel starten)';
-    if (loading) return 'Lade Beatmap …';
+    if (!api && !demo) return 'No data source';
+    if (!connected) return 'Waiting for tosu …';
+    if (osuDown) return 'Waiting for osu! (start the game)';
+    if (loading) return 'Loading beatmap …';
     if (loadError) return loadError;
-    if (!bm) return 'Keine Beatmap erkannt';
+    if (!bm) return 'No beatmap detected';
     return '';
   }
 
@@ -762,13 +762,13 @@
       parts.push('AR ' + +bm.ar.toFixed(1), 'CS ' + +bm.cs.toFixed(1));
       if (info && info.mods && info.mods.name) parts.push(info.mods.name);
       if (Math.abs(clock.rate - 1) > 0.005) parts.push(clock.rate.toFixed(2) + '×');
-      if (S.hiddenPreview) parts.push('Hidden-Vorschau');
-      if (S.viewAr > 0) parts.push('Vorschau-AR ' + S.viewAr);
+      if (S.hiddenPreview) parts.push('Hidden preview');
+      if (S.viewAr > 0) parts.push('Preview AR ' + S.viewAr);
       if (S.offsetMs) parts.push('Offset ' + (S.offsetMs > 0 ? '+' : '') + S.offsetMs + ' ms');
     }
     const st = statusText();
     if (st) parts.push(st);
-    else if (clock.paused) parts.push('pausiert');
+    else if (clock.paused) parts.push('paused');
     ctx.fillText(parts.join('  ·  '), 14, 34);
     if (bm && t != null) {
       ctx.textAlign = 'right';
@@ -777,7 +777,7 @@
       ctx.fillText(fmtTime(t) + ' / ' + fmtTime(bm.lastTime), W - 52, 15);
       ctx.font = '12px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = '#6b7190';
-      ctx.fillText(bm.counts.total + ' Objekte · Jitter ' + clock.jitter().toFixed(1) + ' ms', W - 52, 34);
+      ctx.fillText(bm.counts.total + ' objects · jitter ' + clock.jitter().toFixed(1) + ' ms', W - 52, 34);
       // progress
       const p = clamp((t - bm.firstTime) / Math.max(1, bm.lastTime - bm.firstTime), 0, 1);
       ctx.fillStyle = '#1c1f30';
@@ -887,6 +887,8 @@
 
   function frame(ts) {
     requestAnimationFrame(frame);
+    // inside the reviewer the live view is a tab: do not draw while another tab is shown
+    if (window.LiveHost && !window.LiveHost.active()) return;
     const now = performance.now();
     if (lastTs) {
       const d = ts - lastTs;
@@ -1006,25 +1008,25 @@
 
   // --------------------------------------------------------------- settings
   const FIELDS = [
-    ['h', 'Anzeige'],
-    ['paths', 'Pfade zwischen den Objekten', 'bool'],
-    ['cursor', 'Ghost-Cursor (idealer Weg)', 'bool'],
-    ['approach', 'Approach Circles', 'bool'],
-    ['numbers', 'Combo-Zahlen', 'bool'],
-    ['hiddenPreview', 'Hidden-Vorschau (so sieht HD im Spiel aus)', 'bool'],
-    ['timeline', 'Timing-Leiste unten', 'bool'],
-    ['viewAr', 'Vorschau-AR (0 = wie in der Map)', 'range', 0, 10, 0.5],
+    ['h', 'Display'],
+    ['paths', 'Paths between objects', 'bool'],
+    ['cursor', 'Ghost cursor (ideal path)', 'bool'],
+    ['approach', 'Approach circles', 'bool'],
+    ['numbers', 'Combo numbers', 'bool'],
+    ['hiddenPreview', 'Hidden preview (what HD looks like)', 'bool'],
+    ['timeline', 'Timing bar at the bottom', 'bool'],
+    ['viewAr', 'Preview AR (0 = map AR)', 'range', 0, 10, 0.5],
     ['h', 'Timing'],
-    ['offsetMs', 'Offset in ms (+ = früher anzeigen)', 'range', -150, 150, 1],
-    ['frameComp', 'Bildlatenz ausgleichen', 'bool'],
+    ['offsetMs', 'Offset in ms (+ = show earlier)', 'range', -150, 150, 1],
+    ['frameComp', 'Compensate frame latency', 'bool'],
     ['h', 'Overlay'],
-    ['showOverlay', 'Overlay über dem Spiel anzeigen', 'bool'],
-    ['overlayAlpha', 'Deckkraft', 'range', 0.2, 1, 0.05],
-    ['overlayFill', 'Füllung der Circles', 'range', 0, 1, 0.02],
-    ['frame', 'Kalibrier-Rahmen zeigen', 'bool'],
-    ['calibX', 'X-Versatz (px)', 'range', -200, 200, 1],
-    ['calibY', 'Y-Versatz (px)', 'range', -200, 200, 1],
-    ['calibScale', 'Skalierung', 'range', 0.8, 1.2, 0.005],
+    ['showOverlay', 'Show overlay on top of the game', 'bool'],
+    ['overlayAlpha', 'Opacity', 'range', 0.2, 1, 0.05],
+    ['overlayFill', 'Circle fill', 'range', 0, 1, 0.02],
+    ['frame', 'Show calibration frame', 'bool'],
+    ['calibX', 'X offset (px)', 'range', -200, 200, 1],
+    ['calibY', 'Y offset (px)', 'range', -200, 200, 1],
+    ['calibScale', 'Scale', 'range', 0.8, 1.2, 0.005],
   ];
   const panel = document.getElementById('panel');
   const gear = document.getElementById('gear');
@@ -1066,9 +1068,9 @@
     }
     const keys = document.createElement('div');
     keys.className = 'keys';
-    const names = { window: 'Fenster an/aus', overlay: 'Overlay an/aus', display: 'Fenster auf nächsten Monitor', overlayDisplay: 'Overlay auf nächsten Monitor', paths: 'Pfade an/aus', hidden: 'Hidden-Vorschau', offsetUp: 'Offset +5 ms', offsetDown: 'Offset −5 ms' };
+    const names = { window: 'Separate live window', overlay: 'Overlay on/off', display: 'Live window to next monitor', overlayDisplay: 'Overlay to next monitor', paths: 'Paths on/off', hidden: 'Hidden preview', offsetUp: 'Offset +5 ms', offsetDown: 'Offset −5 ms', analysis: 'Analyse last play' };
     const h = document.createElement('h3');
-    h.textContent = 'Tasten (global)';
+    h.textContent = 'Hotkeys (global)';
     keys.appendChild(h);
     for (const k of Object.keys(names)) {
       if (!hotkeys[k]) continue;
@@ -1111,9 +1113,12 @@
 
   gear.addEventListener('click', () => panel.classList.toggle('hidden'));
   window.addEventListener('keydown', (e) => {
+    if (window.LiveHost && !window.LiveHost.active()) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
     if (e.key === 's' || e.key === 'S') panel.classList.toggle('hidden');
   });
   window.addEventListener('resize', resize);
+  if (window.LiveHost) window.LiveHost.resize = resize;
 
   // ------------------------------------------------------------------- boot
   let demo = q.get('demo');

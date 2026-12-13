@@ -121,13 +121,13 @@
   };
   U.ago = (t) => {
     const d = (Date.now() - t) / 1000;
-    if (d < 60) return 'gerade eben';
-    if (d < 3600) return 'vor ' + Math.round(d / 60) + ' Min.';
-    if (d < 86400) return 'vor ' + Math.round(d / 3600) + ' Std.';
-    if (d < 86400 * 30) return 'vor ' + Math.round(d / 86400) + ' T.';
-    return new Date(t).toLocaleDateString('de-DE');
+    if (d < 60) return 'just now';
+    if (d < 3600) return Math.round(d / 60) + ' min ago';
+    if (d < 86400) return Math.round(d / 3600) + ' h ago';
+    if (d < 86400 * 30) return Math.round(d / 86400) + ' d ago';
+    return new Date(t).toLocaleDateString('en-GB');
   };
-  U.date = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+  U.date = (t) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   // ---- animation helpers
   U.reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -167,3 +167,6 @@
     }, 2200);
   };
 })((window.UI = {}));
+
+// the live renderer (renderer.js) runs inside the reviewer as a tab; hub.js tells it when it is visible
+window.LiveHost = { active: () => true, resize: null };

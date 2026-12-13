@@ -1,4 +1,5 @@
-// Hub: navigation (Fortschritt / Maps / Replays / Map / Replay), per-replay summaries, progress over time.
+// Hub: navigation (Live / Progress / Maps → map → difficulty → replays / Replays / Replay detail),
+// per-replay summaries and progress over time.
 (function () {
   'use strict';
   const U = window.UI;
@@ -14,7 +15,7 @@
 
   const S = {
     replays: [], byId: new Map(), sums: {}, sets: new Map(), setReq: new Set(),
-    view: 'progress', tab: 'progress', prev: 'progress', mapMd5: null,
+    view: 'live', tab: 'live', prev: 'progress', setKey: null, diffMd5: null,
     q: '', range: 'all', passedOnly: false, mapSort: 'recent', repSort: 'recent',
     queue: [], computing: false, done: 0, total: 0, init: null,
   };
@@ -25,14 +26,16 @@
     if (view !== 'replay' && view !== S.view && RV.pause) RV.pause();
     if (view === 'replay' && S.view !== 'replay') S.prev = S.view;
     S.view = view;
-    if (['progress', 'maps', 'replays'].includes(view)) S.tab = view;
+    if (['live', 'progress', 'maps', 'replays'].includes(view)) S.tab = view;
     if (view === 'map') S.tab = 'maps';
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === 'v-' + view);
     for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.v === S.tab);
     moveInd();
     if (!opt.keep) render(view);
     if (view === 'replay' && RV.resize) requestAnimationFrame(() => RV.resize());
+    if (view === 'live' && window.LiveHost.resize) requestAnimationFrame(() => window.LiveHost.resize());
   }
+  window.LiveHost.active = () => S.view === 'live';
   RV.active = () => S.view === 'replay';
   RV.onBack = () => show(S.prev && S.prev !== 'replay' ? S.prev : 'progress');
   function moveInd() {
@@ -52,7 +55,8 @@
   function rerenderSoon() {
     clearTimeout(rerenderT);
     rerenderT = setTimeout(() => {
-      if (S.view !== 'replay') render(S.view);
+      if (S.view === 'map') renderDiff();
+      else if (S.view !== 'replay' && S.view !== 'live') render(S.view);
     }, 250);
   }
 
@@ -65,7 +69,8 @@
     if (res && res.scanning && !S.replays.length) setTimeout(refresh, 1500);
     for (const e of S.replays) if (e.setId > 0) ensureSet(e.setId);
     enqueueMissing();
-    if (S.view !== 'replay') render(S.view);
+    if (S.view !== 'replay' && S.view !== 'live') render(S.view);
+    status();
   }
   const sumOf = (e) => {
     const s = S.sums[e.id];
@@ -92,8 +97,7 @@
             const replay = R.parseOsr(res.osr);
             const map = P.parseOsu(res.osu);
             if (map.mode === 0) {
-              const rep = A.analyze(map, replay);
-              const s = makeSummary(e, rep, replay, map);
+              const s = makeSummary(e, A.analyze(map, replay), replay, map);
               S.sums[id] = s;
               batch.push(s);
             }
@@ -114,12 +118,8 @@
   }
   function status() {
     const el = $('status');
-    if (S.computing && S.queue.length) {
-      el.innerHTML = '<span class="spin"></span>Analysiere Replays ' + S.done + '/' + S.total;
-    } else {
-      const n = S.replays.length;
-      el.innerHTML = n ? U.icon('disc-3') + n + ' Replays' : '';
-    }
+    if (S.computing && S.queue.length) el.innerHTML = '<span class="spin"></span>Analysing replays ' + S.done + '/' + S.total;
+    else el.innerHTML = S.replays.length ? U.icon('disc-3') + S.replays.length + ' replays' : '';
   }
 
   function makeSummary(e, rep, replay, map) {
@@ -147,7 +147,7 @@
     const r1 = (v) => Math.round(v * 10) / 10;
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const mods = rep.meta.mods;
-    const tp = map.timingPoints.find((t) => t.uninherited && t.beatLength > 0);
+    const tp = (map.timingPoints || []).find((t) => t.uninherited && t.beatLength > 0);
     const am = rep.aim;
     return {
       v: SUMMARY_V, id: e.id, mtime: e.mtimeMs, md5: e.md5, date: e.date, setId: e.setId || 0,
@@ -174,14 +174,12 @@
     S.sets.set(setId, info);
     for (const el of document.querySelectorAll('[data-stars-set="' + setId + '"]')) {
       const sr = starsFor({ setId, md5: el.dataset.md5, beatmapId: +el.dataset.bid });
-      if (sr) {
-        el.outerHTML = U.starBadge(sr);
-      }
+      if (sr) el.outerHTML = el.dataset.dot ? dotHtml(sr, el.title) : U.starBadge(sr);
     }
     for (const el of document.querySelectorAll('[data-status-set="' + setId + '"]')) {
       el.textContent = info.status || '';
       el.className = 'status-chip ' + (info.status || '');
-      el.classList.remove('hidden');
+      el.style.display = info.status ? '' : 'none';
     }
   }
   function setBeatmap(e) {
@@ -199,6 +197,13 @@
     if (e.setId > 0) return '<span data-stars-set="' + e.setId + '" data-md5="' + e.md5 + '" data-bid="' + (e.beatmapId || 0) + '">' + U.starBadge(0) + '</span>';
     return U.starBadge(0);
   };
+  const dotHtml = (sr, title) => '<i class="dot" title="' + esc(title || '') + '" style="background:' + U.starColour(sr) + '"></i>';
+  const dotFor = (d) => {
+    const sr = starsFor(d);
+    const title = d.version + (sr ? ' · ' + sr.toFixed(2) + '★' : '');
+    if (sr || !(d.setId > 0)) return dotHtml(sr || 0, title);
+    return '<i class="dot" data-dot="1" data-stars-set="' + d.setId + '" data-md5="' + d.md5 + '" data-bid="' + (d.beatmapId || 0) + '" title="' + esc(title) + '" style="background:var(--bg4)"></i>';
+  };
 
   // filters
   function matches(e) {
@@ -208,34 +213,49 @@
   }
   function inRange(e) {
     if (S.range === 'all') return true;
-    const days = S.range === '7' ? 7 : 30;
-    return e.date >= Date.now() - days * 86400000;
+    return e.date >= Date.now() - (S.range === '7' ? 7 : 30) * 86400000;
   }
 
-  // groups by difficulty (md5)
-  function groups() {
+  // map sets → difficulties → plays
+  const setKeyOf = (e) => (e.setId > 0 ? 's' + e.setId : 't' + (e.title + '|' + e.artist).toLowerCase());
+  function bestOf(plays) {
+    const sums = plays.map(sumOf).filter(Boolean);
+    const passed = sums.filter((s) => !s.failed);
+    const pool = passed.length ? passed : sums;
+    if (pool.length) return pool.reduce((a, b) => (b.acc > a.acc ? b : a));
+    const e = plays.reduce((a, b) => (b.acc > a.acc ? b : a));
+    return { acc: e.acc, rank: U.gradeOf(e) };
+  }
+  function buildSets(filter) {
     const m = new Map();
     for (const e of S.replays) {
-      if (!matches(e)) continue;
-      let g = m.get(e.md5);
-      if (!g) {
-        g = { md5: e.md5, setId: e.setId, beatmapId: e.beatmapId, title: e.title, artist: e.artist, version: e.version, creator: e.creator, hasMap: e.hasMap, plays: [] };
-        m.set(e.md5, g);
+      if (filter && !matches(e)) continue;
+      const k = setKeyOf(e);
+      let set = m.get(k);
+      if (!set) {
+        set = { key: k, setId: e.setId, md5: e.md5, title: e.title, artist: e.artist, creator: e.creator, diffs: new Map(), plays: [] };
+        m.set(k, set);
       }
-      g.plays.push(e);
+      let d = set.diffs.get(e.md5);
+      if (!d) {
+        d = { md5: e.md5, setId: e.setId, beatmapId: e.beatmapId, version: e.version, creator: e.creator, title: e.title, artist: e.artist, plays: [] };
+        set.diffs.set(e.md5, d);
+      }
+      d.plays.push(e);
+      set.plays.push(e);
     }
-    for (const g of m.values()) {
-      g.plays.sort((a, b) => a.date - b.date);
-      g.last = g.plays[g.plays.length - 1].date;
-      const sums = g.plays.map(sumOf).filter(Boolean);
-      const passed = sums.filter((s) => !s.failed);
-      const pool = passed.length ? passed : sums;
-      g.best = pool.length ? pool.reduce((a, b) => (b.acc > a.acc ? b : a)) : null;
-      if (!g.best) {
-        const e = g.plays.reduce((a, b) => (b.acc > a.acc ? b : a));
-        g.best = { acc: e.acc, rank: U.gradeOf(e), failed: false };
+    for (const set of m.values()) {
+      for (const d of set.diffs.values()) {
+        d.plays.sort((a, b) => a.date - b.date);
+        d.last = d.plays[d.plays.length - 1].date;
+        d.sums = d.plays.map(sumOf).filter(Boolean).sort((a, b) => a.date - b.date);
+        d.best = bestOf(d.plays);
       }
-      g.sums = sums;
+      set.diffList = [...set.diffs.values()].sort((a, b) => (starsFor(a) || 0) - (starsFor(b) || 0) || a.version.localeCompare(b.version));
+      set.plays.sort((a, b) => a.date - b.date);
+      set.last = set.plays[set.plays.length - 1].date;
+      set.best = bestOf(set.plays);
+      set.maxStars = Math.max(0, ...set.diffList.map((d) => starsFor(d) || 0));
     }
     return [...m.values()];
   }
@@ -245,7 +265,7 @@
     return a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   }
   function trend(vals, m) {
-    if (vals.length < 6) return { cls: '', icon: 'minus', txt: 'zu wenig Daten' };
+    if (vals.length < 6) return { cls: '', icon: 'minus', txt: 'not enough data' };
     const k = Math.max(3, Math.floor(vals.length / 3));
     const recent = vals.slice(-k);
     const before = vals.slice(Math.max(0, vals.length - 3 * k), vals.length - k);
@@ -254,33 +274,34 @@
     const mb = mean(before.map(f));
     const d = mr - mb;
     const rel = Math.abs(d) / Math.max(Math.abs(mb), 1e-9);
-    if (Math.abs(d) < m.minAbs || (rel < 0.06 && Math.abs(mb) > 1e-6)) return { cls: '', icon: 'arrow-right', txt: 'stabil' };
+    if (Math.abs(d) < m.minAbs || (rel < 0.06 && Math.abs(mb) > 1e-6)) return { cls: '', icon: 'arrow-right', txt: 'stable' };
     const good = m.better === 'up' ? d > 0 : d < 0;
     const amt = Math.abs(d).toFixed(m.dec || 0) + (m.unit || '');
-    const how = m.better === 'zero' ? (d < 0 ? amt + ' näher' : amt + ' weiter weg') : U.signed(d, m.dec || 0) + (m.unit || '');
-    return { cls: good ? 'better' : 'worse', icon: good ? 'trending-up' : 'trending-down', txt: (good ? 'besser' : 'schlechter') + ' · ' + how };
+    const how = m.better === 'zero' ? (d < 0 ? amt + ' closer' : amt + ' further off') : U.signed(d, m.dec || 0) + (m.unit || '');
+    return { cls: good ? 'better' : 'worse', icon: good ? 'trending-up' : 'trending-down', txt: (good ? 'better' : 'worse') + ' · ' + how };
   }
   const trendChip = (t) => '<span class="trend ' + t.cls + '">' + U.icon(t.icon) + esc(t.txt) + '</span>';
 
   const METRICS = [
-    { id: 'timing', title: 'Timing-Versatz', icon: 'timer', hint: 'Ø Abweichung pro Play · 0 = perfekt, + = zu spät, − = zu früh', get: (s) => s.timing && s.timing.mean,
-      better: 'zero', dec: 1, unit: ' ms', fmt: (v) => U.signed(v, 1) + ' ms', axis: (v) => v.toFixed(0), zero: true, minSpan: 10, minAbs: 1.5, labels: ['zu spät', 'zu früh'], color: '#66ccff' },
-    { id: 'ur', title: 'Unstable Rate', icon: 'activity', hint: 'Streuung deiner Klicks · niedriger = konstanter', get: (s) => s.timing && s.timing.ur,
+    { id: 'timing', title: 'Timing offset', icon: 'timer', hint: 'avg per play · 0 = perfect, + late, − early', get: (s) => s.timing && s.timing.mean,
+      better: 'zero', dec: 1, unit: ' ms', fmt: (v) => U.signed(v, 1) + ' ms', axis: (v) => v.toFixed(0), zero: true, minSpan: 10, minAbs: 1.5, labels: ['late', 'early'], color: '#66ccff' },
+    { id: 'ur', title: 'Unstable rate', icon: 'activity', hint: 'spread of your clicks · lower = more consistent', get: (s) => s.timing && s.timing.ur,
       better: 'down', dec: 0, fmt: (v) => v.toFixed(0), minAbs: 5, color: '#c77dff' },
-    { id: 'aim', title: 'Landepunkt bei Sprüngen', icon: 'crosshair', hint: 'in % des Kreisradius · + = Overflick (hinter der Mitte), − = zu kurz', get: (s) => s.aim && s.aim.along * 100,
-      better: 'zero', dec: 0, unit: ' %', fmt: (v) => U.signed(v, 0) + ' %', axis: (v) => v.toFixed(0), zero: true, minSpan: 20, minAbs: 2, labels: ['Overflick', 'zu kurz'], color: '#ff66ab' },
-    { id: 'acc', title: 'Genauigkeit', icon: 'target', hint: 'Accuracy pro Play', get: (s) => s.acc * 100, better: 'up', dec: 2, unit: ' %', fmt: (v) => v.toFixed(2) + ' %', axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#b3d944' },
-    { id: 'miss', title: 'Misses pro 100 Objekte', icon: 'circle-x', hint: 'bei Fails nur bis zur Fail-Stelle gezählt', get: (s) => s.missRate, better: 'down', dec: 1, fmt: (v) => v.toFixed(1), axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#ff4b5c' },
-    { id: 'breaks', title: 'Sliderbreaks pro 100 Slider', icon: 'spline', hint: 'zu früh losgelassen oder rausgerutscht', get: (s) => (s.sliders >= 5 ? s.breakRate : null), better: 'down', dec: 1, fmt: (v) => v.toFixed(1), axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#ffcc22' },
+    { id: 'aim', title: 'Jump landing', icon: 'crosshair', hint: '% of circle radius · + overflick, − too short', get: (s) => s.aim && s.aim.along * 100,
+      better: 'zero', dec: 0, unit: ' %', fmt: (v) => U.signed(v, 0) + ' %', axis: (v) => v.toFixed(0), zero: true, minSpan: 20, minAbs: 2, labels: ['overflick', 'too short'], color: '#ff66ab' },
+    { id: 'acc', title: 'Accuracy', icon: 'target', hint: 'accuracy per play', get: (s) => s.acc * 100, better: 'up', dec: 2, unit: ' %', fmt: (v) => v.toFixed(2) + ' %', axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#b3d944' },
+    { id: 'miss', title: 'Misses / 100 objects', icon: 'circle-x', hint: 'fails only count up to the fail', get: (s) => s.missRate, better: 'down', dec: 1, fmt: (v) => v.toFixed(1), axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#ff4b5c' },
+    { id: 'breaks', title: 'Slider breaks / 100 sliders', icon: 'spline', hint: 'released early or slipped out', get: (s) => (s.sliders >= 5 ? s.breakRate : null), better: 'down', dec: 1, fmt: (v) => v.toFixed(1), axis: (v) => v.toFixed(0), minAbs: 0.3, color: '#ffcc22' },
   ];
+  const metric = (id) => METRICS.find((m) => m.id === id);
   const CAUSE = {
-    aim: 'Daneben geklickt', skipped: 'Note übersprungen', early: 'Viel zu früh', notelock: 'Notelock', late: 'Zu spät',
-    noclick: 'Nicht geklickt', 'noclick-there': 'Nicht geklickt (Cursor war da)',
+    aim: 'Clicked next to it', skipped: 'Skipped a note', early: 'Way too early', notelock: 'Notelock', late: 'Too late',
+    noclick: 'Not clicked', 'noclick-there': 'Not clicked (cursor there)',
   };
   const TIPNAME = {
-    overflick: 'Overflick', underaim: 'Zu kurz gezielt', corrected: 'Über das Ziel + zurück', aimmiss: 'Daneben geklickt', noclick: 'Nicht geklickt',
-    earlymiss: 'Viel zu früh geklickt', latemiss: 'Zu spät geklickt', bias: 'Timing-Versatz', catbias: 'Timing Sprünge vs. Streams', keybias: 'Eine Taste langsamer',
-    stamina: 'Zweite Hälfte ungenauer', sliderbreak: 'Sliderbreaks', sliderend: 'Sliderenden verpasst',
+    overflick: 'Overflick', underaim: 'Aiming too short', corrected: 'Overshoot + correction', aimmiss: 'Clicked next to it', noclick: 'Not clicked',
+    earlymiss: 'Clicked way too early', latemiss: 'Clicked too late', bias: 'Timing offset', catbias: 'Jumps vs. streams timing', keybias: 'One key slower',
+    stamina: 'Worse second half', sliderbreak: 'Slider breaks', sliderend: 'Missed slider ends',
   };
 
   function series(sums, m) {
@@ -292,17 +313,20 @@
     const s = S.sums[p.id];
     return '<b>' + esc(p.label) + '</b>' + (s ? U.grade(s.rank) + ' ' + U.pct(s.acc) + ' · ' : '') + esc(U.date(p.date));
   };
-  function chartCard(m, sums, i, small) {
+  function chartCard(m, sums, i) {
     const t = trend(series(sums, m).map((p) => p.y), m);
     return '<div class="card chartCard" style="--i:' + i + '"><div class="chartHead"><div><h3>' + U.icon(m.icon) + esc(m.title) + '</h3><div class="hint">' + esc(m.hint) + '</div></div>' +
-      trendChip(t) + '</div><canvas data-metric="' + m.id + '"' + (small ? ' style="height:150px"' : '') + '></canvas></div>';
+      trendChip(t) + '</div><canvas data-metric="' + m.id + '"></canvas></div>';
   }
   function mountCharts(root, sums, smooth) {
     for (const cv of root.querySelectorAll('canvas[data-metric]')) {
-      const m = METRICS.find((x) => x.id === cv.dataset.metric);
+      const m = metric(cv.dataset.metric);
       C.line(cv, { points: series(sums, m), smooth: smooth || 5, color: m.color, zero: m.zero, minSpan: m.minSpan, fmt: m.fmt, axis: m.axis, labels: m.labels, robust: true,
         tooltip: tipFor, onClick: (p) => openReplay(p.id) });
     }
+  }
+  function emptyBox(title, text) {
+    return '<div class="empty"><div>' + U.icon('disc-3', 'big') + '<h1>' + esc(title) + '</h1><p class="sub">' + esc(text) + '</p></div></div>';
   }
 
   // ----------------------------------------------------------- progress
@@ -310,61 +334,52 @@
     const el = $('v-progress');
     const all = S.replays.map(sumOf).filter(Boolean).filter((s) => inRange(s) && matches(s) && (!S.passedOnly || !s.failed)).sort((a, b) => a.date - b.date);
     const chips = (key, opts) => opts.map(([v, l]) => '<button class="chip' + (S[key] === v ? ' on' : '') + '" data-k="' + key + '" data-v="' + v + '">' + l + '</button>').join('');
-    let h = '<h1>Fortschritt</h1><p class="sub">Wie sich Timing, Aim und Genauigkeit über deine Plays entwickeln. Jeder Punkt ist ein Play, die Linie der gleitende Durchschnitt. Punkt anklicken öffnet das Replay.</p>' +
-      '<div class="row" style="margin-bottom:16px">' + chips('range', [['7', '7 Tage'], ['30', '30 Tage'], ['all', 'Alles']]) +
-      '<button class="chip' + (S.passedOnly ? ' on' : '') + '" data-k="passedOnly">' + U.icon('check') + 'Nur bestandene</button>' +
-      '<span class="mut" style="margin-left:6px">' + all.length + ' Plays' + (S.q ? ' · Filter: „' + esc(S.q) + '“' : '') + '</span></div>';
-    if (!S.replays.length) {
-      el.innerHTML = h + emptyBox('Noch keine Replays', 'Spiel eine Map in osu! – danach taucht sie hier auf.');
-      bindChips(el);
-      return;
-    }
+    const head = '<div class="phead"><h1>Progress</h1><span class="sub">' + all.length + ' plays' + (S.q ? ' · filter “' + esc(S.q) + '”' : '') +
+      ' · each dot is a play, the line is the moving average · click a dot to open it</span><span class="sp"></span><div class="row">' +
+      chips('range', [['7', '7 days'], ['30', '30 days'], ['all', 'All']]) +
+      '<button class="chip' + (S.passedOnly ? ' on' : '') + '" data-k="passedOnly">' + U.icon('check') + 'Passed only</button></div></div>';
     if (!all.length) {
-      el.innerHTML = h + emptyBox(S.computing ? 'Replays werden analysiert …' : 'Keine Plays im Zeitraum', S.computing ? 'Einen Moment, das passiert nur beim ersten Mal.' : 'Anderen Zeitraum wählen.');
+      el.innerHTML = head + (S.replays.length
+        ? emptyBox(S.computing ? 'Analysing your replays …' : 'No plays in this range', S.computing ? 'This only happens once.' : 'Pick another range.')
+        : emptyBox('No replays yet', 'Play a map in osu! – it shows up here afterwards.'));
       bindChips(el);
       return;
     }
-    // hero tiles
     const tile = (m, label, i) => {
-      const pts = series(all, m);
-      const vals = pts.map((p) => p.y);
+      const vals = series(all, m).map((p) => p.y);
       const k = Math.max(1, Math.min(5, vals.length));
       const cur = vals.length ? mean(vals.slice(-k)) : NaN;
-      const t = trend(vals, m);
       const dec = m.id === 'acc' ? 2 : m.id === 'ur' ? 0 : 1;
-      const unit = m.id === 'timing' ? 'ms' : m.id === 'aim' ? '%' : m.id === 'acc' ? '%' : '';
+      const unit = m.id === 'timing' ? 'ms' : m.id === 'aim' || m.id === 'acc' ? '%' : '';
       return '<div class="card tile" style="--i:' + i + '"><div class="k">' + U.icon(m.icon) + esc(label) + '</div>' +
         '<div class="v num"><span data-count="' + (isFinite(cur) ? cur.toFixed(dec) : 'x') + '" data-dec="' + dec + '"' + ((m.id === 'timing' || m.id === 'aim') && cur > 0 ? ' data-prefix="+"' : '') + '>–</span><small>' + unit + '</small></div>' +
-        trendChip(t) + '<canvas data-spark="' + m.id + '"></canvas></div>';
+        trendChip(trend(vals, m)) + '<canvas data-spark="' + m.id + '"></canvas></div>';
     };
-    h += '<div class="grid tiles stagger">' + tile(METRICS[0], 'Timing (letzte 5)', 0) + tile(METRICS[1], 'Konstanz · UR', 1) + tile(METRICS[2], 'Aim-Landepunkt', 2) + tile(METRICS[3], 'Genauigkeit', 3) + '</div>';
-    h += '<div class="grid charts stagger">' + METRICS.map((m, i) => chartCard(m, all, i + 4)).join('') + '</div>';
-    // aggregated mistakes
     const causes = {};
     const tips = {};
     for (const s of all) {
       for (const k of Object.keys(s.causes || {})) causes[k] = (causes[k] || 0) + s.causes[k];
       for (const t of s.tips || []) if (TIPNAME[t]) tips[t] = (tips[t] || 0) + 1;
     }
-    const ck = Object.keys(causes).sort((a, b) => causes[b] - causes[a]);
-    const tk = Object.keys(tips).sort((a, b) => tips[b] - tips[a]).slice(0, 6);
+    const ck = Object.keys(causes).sort((a, b) => causes[b] - causes[a]).slice(0, 5);
+    const tk = Object.keys(tips).sort((a, b) => tips[b] - tips[a]).slice(0, 5);
     const maxC = ck.length ? causes[ck[0]] : 1;
-    h += '<div class="grid charts stagger" style="margin-top:14px">' +
-      '<div class="card bars" style="--i:10"><h2>' + U.icon('circle-x') + 'Woran deine Misses liegen</h2>' +
-      (ck.length ? ck.map((k) => '<div class="barRow"><span>' + esc(CAUSE[k] || k) + '</span><div class="track"><div class="fill" style="width:' + Math.round((100 * causes[k]) / maxC) + '%"></div></div><b class="num" style="text-align:right">' + causes[k] + '</b></div>').join('') : '<div class="mut">Keine Misses</div>') +
-      '</div><div class="card bars" style="--i:11"><h2>' + U.icon('flame') + 'Was am häufigsten auffällt</h2>' +
-      (tk.length ? tk.map((k) => '<div class="barRow"><span>' + esc(TIPNAME[k]) + '</span><div class="track"><div class="fill" style="width:' + Math.round((100 * tips[k]) / all.length) + '%"></div></div><b class="num" style="text-align:right">' + tips[k] + '/' + all.length + '</b></div>').join('') : '<div class="mut">Nichts Auffälliges</div>') +
+    const bar = (label, w, val) => '<div class="barRow"><span>' + esc(label) + '</span><div class="track"><div class="fill" style="width:' + w + '%"></div></div><b class="num" style="text-align:right">' + val + '</b></div>';
+    const recent = S.replays.filter(matches).slice(0, 12);
+    el.innerHTML = head +
+      '<div class="grid tiles stagger">' + tile(metric('timing'), 'Timing (last 5)', 0) + tile(metric('ur'), 'Consistency · UR', 1) + tile(metric('aim'), 'Jump landing', 2) + tile(metric('acc'), 'Accuracy', 3) + '</div>' +
+      '<div class="dash grow stagger">' + METRICS.map((m, i) => chartCard(m, all, i + 4)).join('') +
+      '<div class="side">' +
+      '<div class="card bars" style="--i:10"><h2>' + U.icon('circle-x') + 'Why you miss</h2>' + (ck.length ? ck.map((k) => bar(CAUSE[k] || k, Math.round((100 * causes[k]) / maxC), causes[k])).join('') : '<div class="mut">No misses</div>') + '</div>' +
+      '<div class="card bars" style="--i:11"><h2>' + U.icon('flame') + 'Most common issues</h2>' + (tk.length ? tk.map((k) => bar(TIPNAME[k], Math.round((100 * tips[k]) / all.length), tips[k] + '/' + all.length)).join('') : '<div class="mut">Nothing stands out</div>') + '</div>' +
+      '<div class="card grow" style="--i:12"><h2>' + U.icon('history') + 'Recent plays</h2><div class="scroll">' + recent.map(miniRow).join('') + '</div></div>' +
       '</div></div>';
-    // recent plays
-    const recent = S.replays.filter((e) => matches(e)).slice(0, 6);
-    h += '<h2 style="margin-top:22px">' + U.icon('history') + 'Letzte Plays</h2><div class="rows stagger">' + recent.map((e, i) => rowHtml(e, i)).join('') + '</div>';
-    el.innerHTML = h;
     bindChips(el);
     bindRows(el);
     U.loadCovers(el);
     U.countUp(el);
     for (const cv of el.querySelectorAll('canvas[data-spark]')) {
-      const m = METRICS.find((x) => x.id === cv.dataset.spark);
+      const m = metric(cv.dataset.spark);
       C.spark(cv, series(all, m).map((p) => p.y), m.color);
     }
     mountCharts(el, all);
@@ -379,124 +394,150 @@
       };
     }
   }
-  function emptyBox(title, text) {
-    return '<div class="empty"><div>' + U.icon('disc-3', 'big') + '<h1>' + esc(title) + '</h1><p class="sub">' + esc(text) + '</p></div></div>';
-  }
 
   // -------------------------------------------------------------- rows
+  function miniRow(e) {
+    const s = sumOf(e);
+    return '<div class="mini" data-id="' + e.id + '"><div class="thumb">' + U.coverImg(U.coverUrls(e, 'list@2x')) + '</div>' +
+      '<div style="min-width:0"><b>' + esc(e.title || 'Unknown map') + '</b><span>' + esc(e.version) + ' · ' + esc(U.ago(e.date)) + '</span></div>' +
+      '<div class="r">' + U.grade(s ? s.rank : U.gradeOf(e)) + U.pct(e.acc, 1) + '</div></div>';
+  }
   function rowHtml(e, i) {
     const s = sumOf(e);
     const g = s ? s.rank : U.gradeOf(e);
     const ur = s && s.timing ? Math.round(s.timing.ur) : '–';
     return '<div class="rrow" data-id="' + e.id + '" style="--i:' + (i || 0) + '"><div class="thumb">' + U.coverImg(U.coverUrls(e, 'list@2x')) + '</div>' +
-      '<div class="ti"><b>' + esc(e.title || 'Unbekannte Map') + '</b><span>' + starsHtml(e) + esc(e.version || '') + ' ' + U.mods(e.mods) + (s && s.failed ? '<span class="fail">FAIL' + (s.reach < 0.97 ? ' bei ' + Math.round(s.reach * 100) + ' %' : '') + '</span>' : '') + '</span></div>' +
-      '<div class="c">' + U.grade(g) + '</div><div class="c"><b>' + U.pct(e.acc) + '</b><small>Acc</small></div>' +
-      '<div class="c" style="color:' + (e.miss ? 'var(--miss)' : 'var(--good)') + '"><b>' + e.miss + '</b><small>Miss</small></div>' +
-      '<div class="c"><b>' + e.combo + 'x</b><small>Combo</small></div><div class="c"><b>' + ur + '</b><small>UR</small></div>' +
+      '<div class="ti"><b>' + esc(e.title || 'Unknown map') + '</b><span>' + starsHtml(e) + esc(e.version || '') + ' ' + U.mods(e.mods) + (s && s.failed ? '<span class="fail">FAIL' + (s.reach < 0.97 ? ' at ' + Math.round(s.reach * 100) + ' %' : '') + '</span>' : '') + '</span></div>' +
+      '<div class="c">' + U.grade(g) + '</div><div class="c"><b>' + U.pct(e.acc) + '</b><small>acc</small></div>' +
+      '<div class="c" style="color:' + (e.miss ? 'var(--miss)' : 'var(--good)') + '"><b>' + e.miss + '</b><small>miss</small></div>' +
+      '<div class="c"><b>' + e.combo + 'x</b><small>combo</small></div><div class="c"><b>' + ur + '</b><small>UR</small></div>' +
       '<div class="c"><b style="font-weight:600">' + esc(U.ago(e.date)) + '</b><small>' + esc(U.date(e.date)) + '</small></div></div>';
   }
   function bindRows(el) {
-    for (const r of el.querySelectorAll('.rrow[data-id]')) r.onclick = () => openReplay(r.dataset.id);
+    for (const r of el.querySelectorAll('[data-id]')) r.onclick = () => openReplay(r.dataset.id);
   }
-  const rowHead = '<div class="rhead"><span></span><span>Map</span><span>Rang</span><span>Acc</span><span>Miss</span><span>Combo</span><span>UR</span><span>Gespielt</span></div>';
+  const rowHead = '<div class="rhead"><span></span><span>Map</span><span>Rank</span><span>Acc</span><span>Miss</span><span>Combo</span><span>UR</span><span>Played</span></div>';
 
   // --------------------------------------------------------------- maps
   function renderMaps() {
     const el = $('v-maps');
-    let gs = groups();
+    const sets = buildSets(true);
     const sorts = { recent: (a, b) => b.last - a.last, plays: (a, b) => b.plays.length - a.plays.length || b.last - a.last, title: (a, b) => a.title.localeCompare(b.title),
-      stars: (a, b) => (starsFor(b) || 0) - (starsFor(a) || 0) };
-    gs.sort(sorts[S.mapSort] || sorts.recent);
-    const chips = [['recent', 'Zuletzt gespielt'], ['plays', 'Meiste Versuche'], ['stars', 'Sterne'], ['title', 'Titel']]
+      stars: (a, b) => b.maxStars - a.maxStars };
+    sets.sort(sorts[S.mapSort] || sorts.recent);
+    const chips = [['recent', 'Recently played'], ['plays', 'Most attempts'], ['stars', 'Stars'], ['title', 'Title']]
       .map(([v, l]) => '<button class="chip' + (S.mapSort === v ? ' on' : '') + '" data-sort="' + v + '">' + l + '</button>').join('');
-    let h = '<h1>Maps</h1><p class="sub">' + gs.length + ' Difficulties, die du gespielt hast. Klick auf eine Map zeigt alle Versuche und deinen Fortschritt darauf.</p><div class="row" style="margin-bottom:16px">' + chips + '</div>';
-    if (!gs.length) h += emptyBox(S.q ? 'Nichts gefunden' : 'Noch keine Maps', S.q ? 'Anderen Suchbegriff probieren.' : 'Spiel eine Map in osu!.');
-    h += '<div class="grid mapGrid stagger">' + gs.map((g, i) => {
-      const info = S.sets.get(g.setId);
-      const accs = g.plays.map((e) => e.acc * 100);
-      return '<div class="mcard" data-md5="' + g.md5 + '" style="--i:' + Math.min(i, 24) + '"><div class="cover">' + U.genCover(g.md5) + U.coverImg(U.coverUrls(g, 'card@2x')) +
-        '<span class="status-chip ' + esc(info ? info.status : '') + (info && info.status ? '' : ' hidden') + '" data-status-set="' + g.setId + '">' + esc(info ? info.status : '') + '</span>' +
-        '<div class="over"><div class="t">' + esc(g.title || 'Unbekannte Map') + '</div><div class="a">' + esc(g.artist) + (g.creator ? ' · gemappt von ' + esc(g.creator) : '') + '</div></div></div>' +
-        '<div class="mbody"><div class="diffRow">' + starsHtml(g) + '<span class="dn">' + esc(g.version) + '</span></div>' +
-        '<div class="mstats"><span title="Versuche">' + U.icon('history') + g.plays.length + '</span><span title="Bestes Ergebnis">' + U.grade(g.best.rank) + U.pct(g.best.acc) + '</span>' +
-        '<span title="Zuletzt gespielt">' + U.icon('clock') + esc(U.ago(g.last)) + '</span>' + (accs.length > 1 ? '<canvas data-accs="' + accs.map((v) => v.toFixed(2)).join(',') + '"></canvas>' : '') + '</div></div></div>';
+    let h = '<div class="phead"><h1>Maps</h1><span class="sub">' + sets.length + ' beatmaps · click one for its difficulties and your attempts</span><span class="sp"></span><div class="row">' + chips + '</div></div>';
+    if (!sets.length) h += emptyBox(S.q ? 'Nothing found' : 'No maps yet', S.q ? 'Try another search.' : 'Play a map in osu!.');
+    h += '<div class="grid mapGrid stagger">' + sets.map((set, i) => {
+      const info = S.sets.get(set.setId);
+      const accs = set.plays.map((e) => e.acc * 100);
+      return '<div class="mcard" data-key="' + esc(set.key) + '" style="--i:' + Math.min(i, 24) + '"><div class="cover">' + U.genCover(set.md5) + U.coverImg(U.coverUrls(set, 'card@2x')) +
+        '<span class="status-chip ' + esc(info ? info.status : '') + '" data-status-set="' + set.setId + '"' + (info && info.status ? '' : ' style="display:none"') + '>' + esc(info ? info.status : '') + '</span>' +
+        '<div class="over"><div class="t">' + esc(set.title || 'Unknown map') + '</div><div class="a">' + esc(set.artist) + (set.creator ? ' · mapped by ' + esc(set.creator) : '') + '</div></div></div>' +
+        '<div class="mbody"><div class="diffs"><span class="dots">' + set.diffList.map(dotFor).join('') + '</span>' + set.diffList.length + (set.diffList.length === 1 ? ' difficulty · ' + esc(set.diffList[0].version) : ' difficulties') + '</div>' +
+        '<div class="mstats"><span title="Attempts">' + U.icon('history') + set.plays.length + '</span><span title="Best result">' + U.grade(set.best.rank) + U.pct(set.best.acc) + '</span>' +
+        '<span title="Last played">' + U.icon('clock') + esc(U.ago(set.last)) + '</span>' + (accs.length > 1 ? '<canvas data-accs="' + accs.map((v) => v.toFixed(2)).join(',') + '"></canvas>' : '') + '</div></div></div>';
     }).join('') + '</div>';
     el.innerHTML = h;
     for (const b of el.querySelectorAll('.chip[data-sort]')) b.onclick = () => {
       S.mapSort = b.dataset.sort;
       renderMaps();
     };
-    for (const c of el.querySelectorAll('.mcard')) c.onclick = () => openMap(c.dataset.md5);
+    for (const c of el.querySelectorAll('.mcard')) c.onclick = () => openSet(c.dataset.key);
     U.loadCovers(el);
     for (const cv of el.querySelectorAll('canvas[data-accs]')) C.spark(cv, cv.dataset.accs.split(',').map(Number), '#ff66ab');
   }
-  function openMap(md5) {
-    S.mapMd5 = md5;
-    const g = groups().find((x) => x.md5 === md5) || null;
-    if (g && g.setId > 0) ensureSet(g.setId);
+  function openSet(key, md5) {
+    S.setKey = key;
+    S.diffMd5 = md5 || null;
     show('map');
   }
 
-  // ---------------------------------------------------------- map detail
+  // ---------------------------------------------------- map → difficulty
+  function currentSet() {
+    return buildSets(false).find((x) => x.key === S.setKey) || null;
+  }
   function renderMap() {
     const el = $('v-map');
-    const saveQ = S.q;
-    S.q = '';
-    const g = groups().find((x) => x.md5 === S.mapMd5);
-    S.q = saveQ;
-    if (!g) {
-      el.innerHTML = emptyBox('Map nicht gefunden', '');
+    const set = currentSet();
+    if (!set) {
+      el.innerHTML = emptyBox('Map not found', '');
       return;
     }
-    const bm = setBeatmap(g);
-    const info = S.sets.get(g.setId);
-    const sums = g.sums.slice().sort((a, b) => a.date - b.date);
+    if (!S.diffMd5 || !set.diffs.has(S.diffMd5)) S.diffMd5 = set.diffList.slice().sort((a, b) => b.plays.length - a.plays.length || b.last - a.last)[0].md5;
+    const info = S.sets.get(set.setId);
+    el.innerHTML = '<div class="hero">' + U.coverImg(U.coverUrls(set, 'cover@2x')) + '<div class="back"><button class="btn" id="mapBack">' + U.icon('arrow-left') + ' Maps</button></div>' +
+      '<div class="in"><div><h1>' + esc(set.title) + '</h1><div class="a">' + esc(set.artist) + (set.creator ? ' · mapped by <b>' + esc(set.creator) + '</b>' : '') +
+      (info && info.status ? ' · <span style="text-transform:capitalize">' + esc(info.status) + '</span>' : '') + '</div></div></div></div>' +
+      '<div class="diffTabs">' + set.diffList.map((d) => '<button class="diffTab' + (d.md5 === S.diffMd5 ? ' on' : '') + '" data-md5="' + d.md5 + '">' + starsHtml(d) + esc(d.version) +
+        '<small>' + d.plays.length + (d.plays.length === 1 ? ' play' : ' plays') + '</small></button>').join('') + '</div>' +
+      '<div class="mapBody grow" id="diffBody"></div>';
+    $('mapBack').onclick = () => show('maps');
+    for (const b of el.querySelectorAll('.diffTab')) {
+      b.onclick = () => {
+        S.diffMd5 = b.dataset.md5;
+        for (const x of el.querySelectorAll('.diffTab')) x.classList.toggle('on', x === b);
+        renderDiff();
+      };
+    }
+    U.loadCovers(el);
+    renderDiff(set);
+  }
+  function renderDiff(set) {
+    set = set || currentSet();
+    const body = $('diffBody');
+    if (!set || !body) return;
+    const d = set.diffs.get(S.diffMd5);
+    if (!d) return;
+    const sums = d.sums;
     const any = sums[sums.length - 1];
+    const bm = setBeatmap(d);
     const base = bm ? { cs: bm.cs, ar: bm.ar, od: bm.od, hp: bm.hp, bpm: bm.bpm, length: bm.length } : any ? Object.assign({ bpm: any.bpm, length: any.length }, any.base) : null;
-    const facts = base ? ['CS ' + (+base.cs).toFixed(1), 'AR ' + (+base.ar).toFixed(1), 'OD ' + (+base.od).toFixed(1), 'HP ' + (+base.hp).toFixed(1), Math.round(base.bpm) + ' BPM', U.dur(base.length * 1000)] : [];
+    const facts = base ? 'CS ' + (+base.cs).toFixed(1) + ' · AR ' + (+base.ar).toFixed(1) + ' · OD ' + (+base.od).toFixed(1) + ' · ' + Math.round(base.bpm) + ' BPM · ' + U.dur(base.length * 1000) : '';
     const urs = sums.filter((s) => s.timing).map((s) => s.timing.ur);
     const firstAcc = sums.length ? sums[0].acc : 0;
     const lastAcc = sums.length ? sums[sums.length - 1].acc : 0;
-    let h = '<div class="hero">' + U.coverImg(U.coverUrls(g, 'cover@2x')) + '<div class="back"><button class="btn" id="mapBack">' + U.icon('arrow-left') + ' Maps</button></div>' +
-      '<div class="in"><div><h1>' + esc(g.title) + '</h1><div class="a">' + esc(g.artist) + (g.creator ? ' · gemappt von <b>' + esc(g.creator) + '</b>' : '') + '</div>' +
-      '<div class="facts">' + starsHtml(g) + '<span class="fact">' + esc(g.version) + '</span>' + (info && info.status ? '<span class="fact" style="text-transform:capitalize">' + esc(info.status) + '</span>' : '') +
-      facts.map((f) => '<span class="fact">' + esc(f) + '</span>').join('') + '</div></div></div></div>';
-    h += '<div class="grid mapTiles stagger">' +
-      '<div class="card tile" style="--i:0"><div class="k">' + U.icon('history') + 'Versuche</div><div class="v"><span data-count="' + g.plays.length + '">0</span></div><span class="mut">' + sums.filter((s) => !s.failed).length + ' bestanden</span></div>' +
-      '<div class="card tile" style="--i:1"><div class="k">' + U.icon('trophy') + 'Bestes Ergebnis</div><div class="v">' + U.grade(g.best.rank, true) + ' <span data-count="' + (g.best.acc * 100).toFixed(2) + '" data-dec="2">0</span><small>%</small></div></div>' +
-      '<div class="card tile" style="--i:2"><div class="k">' + U.icon('target') + 'Acc erster → letzter</div><div class="v num" style="font-size:22px">' + U.pct(firstAcc) + ' → ' + U.pct(lastAcc) + '</div>' +
+    let left = '<div class="mapLeft">';
+    left += '<div class="grid tiles stagger">' +
+      '<div class="card tile" style="--i:0"><div class="k">' + U.icon('history') + 'Attempts</div><div class="v"><span data-count="' + d.plays.length + '">0</span></div><span class="mut">' + sums.filter((s) => !s.failed).length + ' passed</span></div>' +
+      '<div class="card tile" style="--i:1"><div class="k">' + U.icon('trophy') + 'Best</div><div class="v">' + U.grade(d.best.rank, true) + ' <span data-count="' + (d.best.acc * 100).toFixed(2) + '" data-dec="2">0</span><small>%</small></div></div>' +
+      '<div class="card tile" style="--i:2"><div class="k">' + U.icon('target') + 'Acc first → last</div><div class="v num" style="font-size:19px">' + U.pct(firstAcc) + ' → ' + U.pct(lastAcc) + '</div>' +
       (sums.length > 1 ? '<span class="trend ' + (lastAcc > firstAcc + 0.003 ? 'better' : lastAcc < firstAcc - 0.003 ? 'worse' : '') + '">' + U.icon(lastAcc >= firstAcc ? 'trending-up' : 'trending-down') + U.signed((lastAcc - firstAcc) * 100, 2) + ' %</span>' : '') + '</div>' +
-      '<div class="card tile" style="--i:3"><div class="k">' + U.icon('activity') + 'Ø Unstable Rate</div><div class="v"><span data-count="' + (urs.length ? mean(urs).toFixed(0) : 'x') + '">–</span></div></div></div>';
-    // heat strip
+      '<div class="card tile" style="--i:3"><div class="k">' + U.icon('activity') + 'Avg unstable rate</div><div class="v"><span data-count="' + (urs.length ? mean(urs).toFixed(0) : 'x') + '">–</span></div><span class="mut">' + esc(facts) + '</span></div></div>';
     if (sums.length) {
-      h += '<div class="card" style="margin-bottom:14px;animation:rise .5s var(--ease) both"><h2>' + U.icon('map') + 'Wo du auf dieser Map Fehler machst</h2>' +
-        '<div class="hint mut" style="margin:-4px 0 10px">Über alle ' + sums.length + ' Versuche: je röter, desto mehr Misses, 50er/100er und Sliderbreaks pro Versuch. Klick springt ins letzte Replay an diese Stelle.</div>' +
-        '<div class="heat"><canvas id="heatCv"></canvas></div><div class="heatAxis"><span>0:00</span><span>' + U.dur((any.last - any.first) / (any.rate || 1)) + '</span></div></div>';
-      h += '<div class="grid charts stagger">' + ['acc', 'miss', 'ur', 'timing'].map((id, i) => chartCard(METRICS.find((m) => m.id === id), sums, i + 4, true)).join('') + '</div>';
+      left += '<div class="card heatCard" style="animation:rise .5s var(--ease) both"><h2>' + U.icon('map') + 'Where you make mistakes <span class="mut" style="text-transform:none;letter-spacing:0;font-weight:600">· all ' + sums.length + ' attempts · click to jump into the latest replay</span></h2>' +
+        '<div class="heat"><canvas id="heatCv"></canvas></div><div class="heatAxis"><span>0:00</span><span>' + U.dur((any.last - any.first) / (any.rate || 1)) + '</span></div></div>' +
+        '<div class="mapCharts stagger">' + ['acc', 'miss', 'ur', 'timing'].map((id, i) => chartCard(metric(id), sums, i + 4)).join('') + '</div>';
     } else {
-      h += emptyBox('Noch nicht ausgewertet', S.computing ? 'Die Replays werden gerade analysiert …' : 'Die Beatmap-Datei fehlt.');
+      left += emptyBox('Not analysed yet', S.computing ? 'Your replays are being analysed …' : 'The beatmap file is missing.');
     }
-    h += '<h2 style="margin-top:22px">' + U.icon('list') + 'Alle Versuche</h2>' + rowHead + '<div class="rows stagger">' + g.plays.slice().reverse().map((e, i) => rowHtml(e, i)).join('') + '</div>';
-    el.innerHTML = h;
-    el.scrollTop = 0;
-    $('mapBack').onclick = () => show('maps');
-    bindRows(el);
-    U.loadCovers(el);
-    U.countUp(el);
+    left += '</div>';
+    const plays = d.plays.slice().reverse();
+    const right = '<div class="card attempts"><h2>' + U.icon('list') + 'Attempts</h2><div class="ahead"><span>#</span><span></span><span>Played</span><span>Acc</span><span>Miss</span><span>UR</span></div><div class="scroll">' +
+      plays.map((e, i) => {
+        const s = sumOf(e);
+        return '<div class="arow" data-id="' + e.id + '" style="--i:' + Math.min(i, 20) + '"><span class="n">' + (plays.length - i) + '</span>' + U.grade(s ? s.rank : U.gradeOf(e)) +
+          '<span class="when">' + esc(U.ago(e.date)) + ' ' + U.mods(e.mods) + (s && s.failed ? ' <span class="fail">FAIL</span>' : '') + '</span>' +
+          '<span class="c"><b>' + U.pct(e.acc) + '</b></span><span class="c" style="color:' + (e.miss ? 'var(--miss)' : 'var(--good)') + '">' + e.miss + '</span>' +
+          '<span class="c">' + (s && s.timing ? Math.round(s.timing.ur) : '–') + '</span></div>';
+      }).join('') + '</div></div>';
+    body.innerHTML = left + right;
+    bindRows(body);
+    U.countUp(body);
     if (sums.length) {
-      mountCharts(el, sums, 3);
-      drawHeat(sums, g);
+      mountCharts(body, sums, 3);
+      drawHeat(sums, d);
     }
   }
-  function drawHeat(sums, g) {
+  function drawHeat(sums, d) {
     const cv = $('heatCv');
     const bins = 60;
     const err = new Array(bins).fill(0);
     const cnt = new Array(bins).fill(0);
     for (const s of sums) {
       const reachBin = Math.floor(((s.reachT - s.first) / Math.max(1, s.last - s.first)) * bins);
-      for (let b = 0; b < bins; b++) {
-        if (b > reachBin) break;
+      for (let b = 0; b < bins && b <= reachBin; b++) {
         err[b] += s.heat[b] || 0;
         cnt[b]++;
       }
@@ -505,6 +546,7 @@
     const mx = Math.max(0.5, ...val);
     const start = performance.now();
     const draw = (now) => {
+      if (!cv.isConnected) return;
       const k = U.reduced() ? 1 : Math.min(1, (now - start) / 900);
       const dpr = window.devicePixelRatio || 1;
       const w = cv.clientWidth;
@@ -518,9 +560,8 @@
       for (let b = 0; b < bins; b++) {
         const local = Math.max(0, Math.min(1, k * 1.6 - (b / bins) * 0.6));
         const v = (val[b] / mx) * U.easeOutCubic(local);
-        const hue = 333 + 27 * v; // pink -> red
-        ctx.fillStyle = cnt[b] ? 'hsla(' + hue + ',90%,' + (20 + 42 * v) + '%,' + (0.25 + 0.75 * v) + ')' : 'rgba(255,255,255,0.03)';
-        const bh = Math.max(3, v * (h - 6));
+        ctx.fillStyle = cnt[b] ? 'hsla(' + (333 + 27 * v) + ',90%,' + (20 + 42 * v) + '%,' + (0.25 + 0.75 * v) + ')' : 'rgba(255,255,255,0.03)';
+        const bh = Math.max(3, v * (h - 4));
         ctx.fillRect(b * bw + 1, h - bh, bw - 2, bh);
       }
       if (k < 1) requestAnimationFrame(draw);
@@ -528,26 +569,23 @@
     requestAnimationFrame(draw);
     const any = sums[sums.length - 1];
     const timeOf = (b) => any.first + ((any.last - any.first) * b) / bins;
+    const tipEl = () => document.querySelector('.tooltip') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'tooltip' }));
     cv.onmousemove = (e) => {
       const r = cv.getBoundingClientRect();
       const b = Math.max(0, Math.min(bins - 1, Math.floor(((e.clientX - r.left) / r.width) * bins)));
       const rate = any.rate || 1;
-      const tipEl = document.querySelector('.tooltip') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'tooltip' }));
-      tipEl.innerHTML = '<b>' + U.dur((timeOf(b) - any.first) / rate) + ' – ' + U.dur((timeOf(b + 1) - any.first) / rate) + '</b>' +
-        (cnt[b] ? 'Ø ' + val[b].toFixed(2) + ' Fehlerpunkte pro Versuch · ' + cnt[b] + ' Versuche bis hier' : 'Noch nie bis hierhin gekommen');
-      tipEl.style.opacity = '1';
-      tipEl.style.left = e.clientX + 14 + 'px';
-      tipEl.style.top = e.clientY - 60 + 'px';
+      const t = tipEl();
+      t.innerHTML = '<b>' + U.dur((timeOf(b) - any.first) / rate) + ' – ' + U.dur((timeOf(b + 1) - any.first) / rate) + '</b>' +
+        (cnt[b] ? 'avg ' + val[b].toFixed(2) + ' mistake points per attempt · ' + cnt[b] + ' attempts got here' : 'never got this far');
+      t.style.opacity = '1';
+      t.style.left = e.clientX + 14 + 'px';
+      t.style.top = e.clientY - 60 + 'px';
     };
-    cv.onmouseleave = () => {
-      const t = document.querySelector('.tooltip');
-      if (t) t.style.opacity = '0';
-    };
+    cv.onmouseleave = () => (tipEl().style.opacity = '0');
     cv.onclick = (e) => {
       const r = cv.getBoundingClientRect();
       const b = Math.floor(((e.clientX - r.left) / r.width) * bins);
-      const latest = g.plays[g.plays.length - 1];
-      openReplay(latest.id, timeOf(b) - 500);
+      openReplay(d.plays[d.plays.length - 1].id, timeOf(b) - 500);
     };
   }
 
@@ -557,10 +595,10 @@
     const list = S.replays.filter(matches);
     const sorts = { recent: (a, b) => b.date - a.date, acc: (a, b) => b.acc - a.acc, miss: (a, b) => b.miss - a.miss };
     list.sort(sorts[S.repSort] || sorts.recent);
-    const chips = [['recent', 'Neueste'], ['acc', 'Beste Acc'], ['miss', 'Meiste Misses']]
+    const chips = [['recent', 'Newest'], ['acc', 'Best acc'], ['miss', 'Most misses']]
       .map(([v, l]) => '<button class="chip' + (S.repSort === v ? ' on' : '') + '" data-sort="' + v + '">' + l + '</button>').join('');
-    let h = '<h1>Replays</h1><p class="sub">' + list.length + ' Plays · auch Fails werden gespeichert. Klick öffnet die Analyse.</p><div class="row" style="margin-bottom:14px">' + chips + '</div>';
-    if (!list.length) h += emptyBox(S.q ? 'Nichts gefunden' : 'Noch keine Replays', S.q ? 'Anderen Suchbegriff probieren.' : 'Spiel eine Map in osu!.');
+    let h = '<div class="phead"><h1>Replays</h1><span class="sub">' + list.length + ' plays · fails are saved too · click to open the analysis</span><span class="sp"></span><div class="row">' + chips + '</div></div>';
+    if (!list.length) h += emptyBox(S.q ? 'Nothing found' : 'No replays yet', S.q ? 'Try another search.' : 'Play a map in osu!.');
     else h += rowHead + '<div class="rows stagger">' + list.slice(0, 400).map((e, i) => rowHtml(e, Math.min(i, 20))).join('') + '</div>';
     el.innerHTML = h;
     for (const b of el.querySelectorAll('.chip[data-sort]')) b.onclick = () => {
@@ -578,7 +616,7 @@
       await refresh();
       e = S.byId.get(id);
     }
-    if (!e) return U.toast('Replay nicht gefunden');
+    if (!e) return U.toast('Replay not found');
     show('replay', { keep: true });
     await RV.open(e, seek);
   }
@@ -607,11 +645,11 @@
       clearTimeout(qt);
       qt = setTimeout(() => {
         S.q = $('q').value.trim().toLowerCase();
-        if (S.view === 'replay' || S.view === 'map') show(S.tab === 'replays' ? 'replays' : 'maps');
-        else render(S.view);
+        if (S.view === 'replays' || S.view === 'progress' || S.view === 'maps') render(S.view);
+        else show('maps');
       }, 140);
     });
-    $('gear').onclick = (e) => {
+    $('hubGear').onclick = (e) => {
       e.stopPropagation();
       $('menu').classList.toggle('hidden');
     };
@@ -621,7 +659,7 @@
     $('optAuto').onchange = () => api && api.setAnaSettings({ autoAnalysis: $('optAuto').checked });
     $('optOnline').onchange = () => {
       if (api) api.setAnaSettings({ onlineInfo: $('optOnline').checked });
-      U.toast($('optOnline').checked ? 'Cover & Sterne werden geladen' : 'Keine Online-Anfragen mehr');
+      U.toast($('optOnline').checked ? 'Covers & star ratings will be loaded' : 'No more online requests');
     };
     $('recalc').onclick = () => {
       S.sums = {};
@@ -629,12 +667,13 @@
       S.queue = [];
       enqueueMissing();
       $('menu').classList.add('hidden');
-      U.toast('Replays werden neu analysiert');
+      U.toast('Re-analysing all replays');
     };
     window.addEventListener('resize', moveInd);
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && S.view === 'replay') RV.onBack();
-      else if (e.key === 'Escape' && S.view === 'map') show('maps');
+      if (e.key !== 'Escape') return;
+      if (S.view === 'replay') RV.onBack();
+      else if (S.view === 'map') show('maps');
     });
     // drag & drop of .osr files
     let depth = 0;
@@ -657,19 +696,19 @@
         const bytes = new Uint8Array(await f.arrayBuffer());
         const hd = R.readHeader(bytes);
         const osu = api ? await api.loadMapByMd5(hd.beatmapMd5) : null;
-        if (!osu) return U.toast('Die Beatmap zu diesem Replay ist nicht installiert.');
+        if (!osu) return U.toast('The beatmap of this replay is not installed.');
         const known = S.replays.find((x) => x.md5 === hd.beatmapMd5);
         show('replay', { keep: true });
         RV.loadBytes({ id: null, md5: hd.beatmapMd5, setId: known ? known.setId : 0 }, bytes, osu);
       } catch (err) {
-        U.toast('Keine gültige osu!-Replay-Datei.');
+        U.toast('Not a valid osu! replay file.');
       }
     });
   }
 
   async function boot() {
     bindChrome();
-    show('progress', { keep: true });
+    show('live', { keep: true });
     if (!api) return;
     S.init = await api.anaInit();
     $('optAuto').checked = !!(S.init && S.init.autoAnalysis);
@@ -680,25 +719,27 @@
       const id = d && typeof d === 'object' ? d.id : d;
       const seek = d && typeof d === 'object' ? d.seek : undefined;
       if (id) openReplay(id, seek);
-      else if (d && d.view) show(d.view);
+      else if (d && d.view) {
+        // a new play switches to the live tab, but not away from a replay the user is reading right now
+        if (d.view === 'live' && S.view === 'replay' && document.hasFocus()) return;
+        show(d.view);
+      }
     });
     api.onAnaNew(() => refresh());
     await refresh();
-    status();
-    if (api.anaStats) {
-      setTimeout(() => api.anaStats({ hub: true, replays: S.replays.length, sums: Object.keys(S.sums).length, view: S.view }), 50);
-    }
+    if (api.anaStats) setTimeout(() => api.anaStats({ hub: true, replays: S.replays.length, sums: Object.keys(S.sums).length, view: S.view }), 50);
     if (S.init && S.init.tour) tour();
   }
 
   // test hook (--ana-tour): visit every view once the summaries are ready, 3 s each
   function tour() {
     const steps = [
+      () => show('live'),
       () => show('progress'),
       () => show('maps'),
       () => {
-        const g = groups().sort((a, b) => b.plays.length - a.plays.length)[0];
-        if (g) openMap(g.md5);
+        const set = buildSets(false).sort((a, b) => b.plays.length - a.plays.length)[0];
+        if (set) openSet(set.key);
       },
       () => show('replays'),
       () => {

@@ -1,104 +1,91 @@
 # osu-reviewer
 
-**osu! Trainer und Replay-Analyse für osu!lazer und osu!stable.** Die App zeigt die Map, die du gerade spielst, live auf einem zweiten Monitor oder als Overlay. Nach jedem Play erklärt sie dir, was du falsch gemacht hast: Overflick, Timing, Sliderbreaks und verpasste Noten.
+**osu! Reviewer – live beatmap view and replay analysis for osu!lazer and osu!stable.**
+It shows the map you are playing live (in the app, in a separate window on a second monitor, or as a click-through overlay)
+and after every play it tells you what went wrong: overflick, timing, slider breaks and missed notes – and whether you are getting better.
 
-*English: Live beatmap view (second monitor or click-through overlay) plus automatic replay analysis (overflick / underaim, timing bias, slider breaks, miss causes) for osu!standard. The UI is in German.*
+![Progress](docs/progress.png)
 
-![Fortschritt](docs/fortschritt.png)
-
-## Funktionen
+## Features
 
 | | |
 |---|---|
-| **Live-Fenster** | Circles, Slider, Approach Circles und Combo-Zahlen laufen synchron zur Musik. Zwischen den Objekten zeigt eine Linie den idealen Weg, ein Ghost-Cursor fährt ihn ab. Dazu gibt es eine Timing-Leiste und eine Hidden-Vorschau (Objekte blenden wie mit HD aus). |
-| **Overlay** | Durchsichtig und klick-durchlässig über dem Spielmonitor. Es nimmt osu! nie den Fokus. Lässt sich über einen Rahmen, X/Y-Versatz und Skalierung kalibrieren. |
-| **Replay-Analyse** | Öffnet sich nach jedem Play automatisch, auch nach Fails. Zeigt die größten Fehler mit klickbaren Beispielen und einen Replay-Viewer mit deinem Cursor, deinen Klicks und der Ideallinie. Dazu Diagramme zu Overflick, Timing und Sprungweite. |
-| **Fortschritt** | Zeigt über alle Plays, ob dein Timing (Versatz, Unstable Rate), Aim (Landepunkt bei Sprüngen), Accuracy, Misses und Sliderbreaks besser werden. Jeder Punkt ist ein Play, die Linie der gleitende Durchschnitt. Ein Trend-Badge vergleicht das letzte Drittel deiner Plays mit den davor. |
-| **Maps** | Karten mit Cover, Sterne-Badge in osu!-Farben, Status, Versuchen, bestem Rang und einer Mini-Kurve. Ein Klick zeigt alle Versuche auf der Map, die Fortschritts-Kurven und eine Heatmap der Stellen, an denen du über alle Versuche die meisten Fehler machst. |
-| **Replays** | Alle Plays als Liste, sortierbar und durchsuchbar. |
-| **Erkennung** | Die gespielte Map kommt automatisch über [tosu](https://github.com/tosuapp/tosu). Mods wie HR, DT/NC, HT, EZ und MR werden berücksichtigt. |
+| **Live** | Circles, sliders, approach circles and combo numbers in sync with the music, the ideal path between objects with a ghost cursor, a timing bar and a Hidden preview. Available as a tab, as a separate window (e.g. second monitor) and as a click-through overlay that never takes focus from osu!. |
+| **Progress** | Is your timing (offset, unstable rate), aim (jump landing), accuracy, misses and slider breaks getting better? Every dot is a play, the line is the moving average; trend badges compare your last third of plays with the ones before. Fits on one screen. |
+| **Maps → difficulty → replays** | Beatmap cards with cover, status and star-coloured difficulty dots. Click a map, pick a difficulty and see all attempts, progress charts for that difficulty and a heatmap of where you make mistakes across all attempts (click it to jump into the replay). |
+| **Replay analysis** | Opens automatically after every play (fails too): your biggest problems with clickable examples, a replay viewer with your cursor, clicks and the ideal path, and charts for overflick, timing and jump distance. |
+| **Detection** | The current map comes automatically from [tosu](https://github.com/tosuapp/tosu). Mods such as HR, DT/NC, HT, EZ and MR are taken into account. |
 
-### Was die Analyse erkennt
+### What the analysis detects
 
-- **Overflick oder Underaim:** wo du bei Sprüngen relativ zur Kreismitte klickst, aufgeteilt nach Sprungweite und Richtung. Außerdem, ob du über das Ziel hinausfliegst und zurückkorrigierst.
-- **Timing:** mittlere Abweichung (früh oder spät) und Unstable Rate, getrennt nach Streams und Sprüngen, je Taste und für erste und zweite Hälfte.
-- **Ursache jedes Miss:** daneben geklickt, Note übersprungen, viel zu früh, Notelock, zu spät oder nicht geklickt (auch wenn der Cursor schon auf dem Kreis war).
-- **Slider:** zu früh losgelassen, aus dem Ball gerutscht, Sliderende verpasst.
-- **Übungsstellen:** die Abschnitte der Map mit den meisten Fehlern.
+- **Overflick or underaim:** where you click on jumps relative to the circle centre, by jump distance and direction, plus overshoot-and-correct movements.
+- **Timing:** average offset (early/late) and unstable rate, split into streams vs. jumps, per key and first vs. second half.
+- **The cause of every miss:** clicked next to it, skipped a note, way too early, notelock, too late, or not clicked (even with the cursor on the circle).
+- **Sliders:** released too early, slipped out of the ball, missed slider ends.
+- **Parts to practise:** the sections of the map with the most mistakes.
 
-Die Analyse spielt dein Replay mit den Regeln von osu!lazer nach: Hit-Windows, Notelock und Slider-Tracking. Das Ergebnis wird mit lazers eigener Wertung abgeglichen. Bei 8 echten Replays stimmten die Misses exakt überein, bei 300/100/50 gab es höchstens 1 Abweichung (Spinner werden nicht bewertet).
+The analysis replays your play with osu!lazer's rules (hit windows, notelock, slider tracking) and checks the result against lazer's own judgements.
+On 8 real replays the misses matched exactly and 300/100/50 differed by at most 1 (spinners are not rated).
 
-![Map-Ansicht](docs/map.png)
+![Map](docs/map.png)
 
-![Maps](docs/maps.png)
-
-![Replay-Analyse](docs/analyse.png)
-
-![Fenster](docs/fenster.png)
+![Replay analysis](docs/analyse.png)
 
 ## Installation (Windows)
 
-1. [Node.js](https://nodejs.org) installieren, dann im Repo-Ordner `npm install` ausführen. Das lädt Electron.
-2. tosu holen: `powershell -ExecutionPolicy Bypass -File tools\setup-tosu.ps1`. Das Skript lädt die aktuelle Windows-Version nach `tosu\` und prüft die SHA-256-Summe.
-3. `start.cmd` doppelklicken oder `npm start` ausführen. `osu! Reviewer.cmd` öffnet direkt die Übersicht (Fortschritt, Maps, Replays).
+1. Install [Node.js](https://nodejs.org) and run `npm install` in the repository folder (downloads Electron).
+2. Get tosu: `powershell -ExecutionPolicy Bypass -File tools\setup-tosu.ps1` (downloads the latest Windows build to `tosu\` and checks its SHA-256).
+3. Double-click `start.cmd` (or `npm start`). `osu! Reviewer.cmd` opens straight into the overview.
 
-Die App startet tosu selbst, wenn es noch nicht läuft, und beendet es danach wieder. Beenden kannst du sie über das Tray-Symbol.
+The app starts tosu itself when it is not running and stops it again on exit. Closing the reviewer window quits the app; the tray icon has the rest.
 
 ## Hotkeys
 
-| Taste | Funktion |
+| Key | Action |
 |---|---|
-| `Ctrl+Alt+W` / `Ctrl+Alt+O` | Fenster / Overlay an oder aus |
-| `Ctrl+Alt+A` | Analyse des letzten Plays an oder aus. Die Übersicht öffnest du über das Tray-Menü („osu! Reviewer öffnen“). |
-| `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D` | Fenster / Overlay auf den nächsten Monitor |
-| `Ctrl+Alt+P` / `Ctrl+Alt+I` | Pfade / Hidden-Vorschau |
-| `Ctrl+Alt+Bild↑` / `Bild↓` | Offset ±5 ms |
+| `Ctrl+Alt+A` | Analysis of the last play on/off |
+| `Ctrl+Alt+W` / `Ctrl+Alt+O` | Separate live window / overlay on/off |
+| `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D` | Live window / overlay to the next monitor |
+| `Ctrl+Alt+P` / `Ctrl+Alt+I` | Paths / Hidden preview |
+| `Ctrl+Alt+PageUp` / `PageDown` | Offset ±5 ms |
 
-Im Analyse-Fenster:
+In the reviewer: `Space` play/pause, `←`/`→` 1 s (Shift: 5 s), `N`/`P` next/previous mistake, `1`/`2`/`3` speed ¼×, ½×, 1×, `Esc` back, `S` live view settings.
+Replays (`.osr`) can also be dropped into the window.
 
-| Taste | Funktion |
-|---|---|
-| `Leertaste` | Abspielen oder Pause |
-| `←` / `→` | 1 s zurück oder vor (mit Shift: 5 s) |
-| `N` / `P` | nächster oder vorheriger Fehler |
-| `1` / `2` / `3` | Geschwindigkeit ¼×, ½×, 1× |
+## Notes
 
-Replays (`.osr`) kannst du auch per Drag & Drop ins Analyse-Fenster ziehen.
+- **Overlay:** set osu! to *Borderless*; Windows can cover the overlay in exclusive fullscreen.
+- **Data access:** read-only. Replays and beatmaps come from lazer's file store (`%APPDATA%\osu\files`) or osu!stable's `Data\r` and `Songs`.
+- **Online:** covers come from `assets.ppy.sh`, star ratings and map status from the public beatmap set page on `osu.ppy.sh`; both are cached locally and fetched once per map. Turn it off in the settings (then local backgrounds or generated banners are used). Your replays and play data never leave your PC.
+- **Ranked:** the overlay and live views are practice tools. Turn them off for ranked plays; use at your own risk.
 
-## Hinweise
-
-- **Overlay:** Stell osu! auf *Borderless*. Im exklusiven Vollbild kann Windows das Overlay verdecken.
-- **Datenzugriff:** Die App liest nur. Replays und Beatmaps kommen aus lazers Dateispeicher (`%APPDATA%\osu\files`) bzw. bei osu!stable aus `Data\r` und `Songs`.
-- **Online:** Cover kommen von `assets.ppy.sh`, Sterne und Map-Status von der öffentlichen Beatmapset-Seite auf `osu.ppy.sh`. Beides wird lokal zwischengespeichert, jede Map wird nur einmal abgefragt. Abschalten kannst du das über das Zahnrad (dann gibt es lokale Hintergründe oder generierte Banner). Replays und Spieldaten verlassen den PC nie.
-- **Ranked:** Overlay und Fenster sind Übungshilfen. Schalte sie bei Ranked-Plays aus. Die Nutzung erfolgt auf eigene Verantwortung.
-
-## Entwicklung
+## Development
 
 ```bash
-npm test                                   # Selbsttest mit synthetischem Replay (LZMA, Wertung, Fehlererkennung)
-node test/analyze-cli.js <ordner>          # Ordner mit .osr + <beatmap-md5>.osu analysieren
-python3 test/make-fixture.py               # Test-Replay neu erzeugen
+npm test                                   # self-test with a synthetic replay (LZMA, judgements, mistake detection)
+node test/analyze-cli.js <folder>          # analyse a folder with .osr + <beatmap-md5>.osu
+python3 test/make-fixture.py               # regenerate the test replay
 ```
 
-| Datei | Aufgabe |
+| File | Purpose |
 |---|---|
-| `app/main.js` | Fenster, Overlay, Tray, Hotkeys, tosu-Anbindung |
-| `app/renderer.js` | Live-Ansicht |
-| `app/parser.js` | Beatmap-Parser (Kurven, Stacking, Ticks) |
-| `app/replay.js` | `.osr`-Leser mit eigenem LZMA-Decoder |
-| `app/analysis.js` | Nachspielen nach lazer-Regeln und Fehleranalyse |
-| `app/analysis-ui.js` | Replay-Detailansicht (Viewer, Tipps, Diagramme) |
-| `app/ui/hub.js` | Übersicht: Fortschritt, Maps, Map-Detail, Replays, Zusammenfassungen |
-| `app/ui/charts.js`, `app/ui/util.js`, `app/ui/hub.css` | Diagramme, osu!-Farben (Sterne, Ränge, Mods), Animationen, Styles |
-| `app/library.js` | Findet Replays und Maps und erkennt neue Replays |
-| `app/online.js` | Cover-Cache (`reviewer://`), Map-Infos, Speicher für Zusammenfassungen |
+| `app/main.js` | Windows, overlay, tray, hotkeys, tosu connection |
+| `app/renderer.js` | Live view (tab, separate window, overlay) |
+| `app/parser.js` | Beatmap parser (curves, stacking, ticks) |
+| `app/replay.js` | `.osr` reader with its own LZMA decoder |
+| `app/analysis.js` | Replays a play with lazer's rules and finds mistakes |
+| `app/analysis-ui.js` | Replay detail view (viewer, tips, charts) |
+| `app/ui/hub.js` | Reviewer: live, progress, maps → difficulties → attempts, replays, summaries |
+| `app/ui/charts.js`, `app/ui/util.js`, `app/ui/hub.css` | Charts, osu! colours (stars, ranks, mods), animations, styles |
+| `app/library.js` | Finds replays and maps, detects new replays |
+| `app/online.js` | Cover cache (`reviewer://`), map info, summary store |
 
-## Danksagung
+## Credits
 
-- [tosu](https://github.com/tosuapp/tosu) liefert den Spielzustand. Es ist nicht im Repo enthalten.
-- Die Wertungsregeln folgen [osu!lazer](https://github.com/ppy/osu) (MIT).
-- Der LZMA-Decoder ist eine Portierung der Referenz `LzmaSpec.cpp` aus dem LZMA SDK (Public Domain).
-- Die Icons stammen von [Lucide](https://lucide.dev) (ISC-Lizenz, Hinweis in `app/ui/icons.js`).
-- Cover und Map-Infos stammen von [osu!](https://osu.ppy.sh) und gehören den jeweiligen Mappern bzw. ppy.
+- [tosu](https://github.com/tosuapp/tosu) provides the game state (not included in this repository).
+- Judgement rules follow [osu!lazer](https://github.com/ppy/osu) (MIT).
+- The LZMA decoder is a port of the reference `LzmaSpec.cpp` from the LZMA SDK (public domain).
+- Icons by [Lucide](https://lucide.dev) (ISC, notice in `app/ui/icons.js`).
+- Covers and map info come from [osu!](https://osu.ppy.sh) and belong to their mappers / ppy.
 
-Lizenz: [MIT](LICENSE)
+License: [MIT](LICENSE)

@@ -110,7 +110,7 @@
       g.fillStyle = '#8a7f86';
       g.font = '13px Segoe UI';
       g.textAlign = 'center';
-      g.fillText('Noch keine Daten', w / 2, h / 2);
+      g.fillText('No data yet', w / 2, h / 2);
       return;
     }
     const ys = pts.map((p) => p.y);
@@ -173,9 +173,9 @@
     }
     // x labels: first / last date
     g.textAlign = 'left';
-    if (pts[0].date) g.fillText(new Date(pts[0].date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), padL, h - 4);
+    if (pts[0].date) g.fillText(new Date(pts[0].date).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' }), padL, h - 4);
     g.textAlign = 'right';
-    if (pts.length > 1 && pts[pts.length - 1].date) g.fillText(new Date(pts[pts.length - 1].date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), w - padR, h - 4);
+    if (pts.length > 1 && pts[pts.length - 1].date) g.fillText(new Date(pts[pts.length - 1].date).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' }), w - padR, h - 4);
 
     const reveal = padL + (w - padL - padR) * U.easeInOutCubic(k);
     g.save();

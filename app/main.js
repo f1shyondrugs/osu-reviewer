@@ -128,8 +128,8 @@ const wins = { window: null, overlay: null };
 let quitting = false;
 
 function broadcast(channel, payload) {
-  for (const k of Object.keys(wins)) {
-    const w = wins[k];
+  // the reviewer window hosts the live view as a tab, so it gets the live data too
+  for (const w of [wins.window, wins.overlay, anaWin]) {
     if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(channel, payload);
   }
 }
@@ -141,7 +141,7 @@ function displayList() {
 }
 function displayLabel(d, i) {
   const primary = d.id === screen.getPrimaryDisplay().id;
-  return 'Monitor ' + (i + 1) + ' (' + d.size.width + '×' + d.size.height + (primary ? ', Hauptmonitor' : '') + ')';
+  return 'Monitor ' + (i + 1) + ' (' + d.size.width + '×' + d.size.height + (primary ? ', primary' : '') + ')';
 }
 function displayFor(kind) {
   const list = displayList();
@@ -202,11 +202,11 @@ function createWin(mode) {
     win.on('resize', remember);
     win.on('move', remember);
     win.on('close', () => {
-      // closing the window with X: keep running only if the overlay is still in use
+      // closing the separate live window: keep running while the reviewer or the overlay is still in use
       if (quitting) return;
       settings.showWindow = false;
-      if (!settings.showOverlay) {
-        settings.showWindow = true; // so the next start shows something again
+      const hubOpen = anaWin && !anaWin.isDestroyed() && anaWin.isVisible();
+      if (!settings.showOverlay && !hubOpen) {
         saveSettingsNow();
         setImmediate(() => app.quit());
       } else {
@@ -270,12 +270,12 @@ function setDisplay(kind, id) {
 }
 function cycleDisplay(kind) {
   const list = displayList();
-  if (list.length < 2) return toast('Nur ein Monitor vorhanden');
+  if (list.length < 2) return toast('Only one monitor connected');
   const cur = displayFor(kind);
   const i = list.findIndex((d) => d.id === cur.id);
   const next = list[(i + 1) % list.length];
   setDisplay(kind, next.id);
-  toast((kind === 'overlay' ? 'Overlay: ' : 'Fenster: ') + displayLabel(next, list.indexOf(next)));
+  toast((kind === 'overlay' ? 'Overlay: ' : 'Live window: ') + displayLabel(next, list.indexOf(next)));
 }
 
 // ------------------------------------------------------------ tray + icon
@@ -318,27 +318,26 @@ function buildTray() {
   const hk = settings.hotkeys || {};
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Fenster anzeigen', type: 'checkbox', checked: !!settings.showWindow, accelerator: hk.window, click: () => toggleView('window') },
-      { label: 'Overlay anzeigen', type: 'checkbox', checked: !!settings.showOverlay, accelerator: hk.overlay, click: () => toggleView('overlay') },
+      { label: 'Open osu! Reviewer', click: () => openAnalysis(null, false, undefined, 'live') },
+      { label: 'Analyse last play', accelerator: hk.analysis, click: () => openAnalysis(null, false) },
+      { label: 'Show analysis after every play', type: 'checkbox', checked: settings.autoAnalysis !== false, click: () => setAutoAnalysis(settings.autoAnalysis === false) },
       { type: 'separator' },
-      { label: 'osu! Reviewer öffnen (Fortschritt, Maps, Replays)', click: () => openAnalysis(null, false, undefined, 'progress') },
-      { label: 'Analyse des letzten Plays', accelerator: hk.analysis, click: () => openAnalysis(null, false) },
-      { label: 'Analyse nach jedem Play automatisch', type: 'checkbox', checked: settings.autoAnalysis !== false, click: () => setAutoAnalysis(settings.autoAnalysis === false) },
+      { label: 'Separate live window', type: 'checkbox', checked: !!settings.showWindow, accelerator: hk.window, click: () => toggleView('window') },
+      { label: 'Overlay', type: 'checkbox', checked: !!settings.showOverlay, accelerator: hk.overlay, click: () => toggleView('overlay') },
+      { label: 'Live window on …', submenu: sub('window') },
+      { label: 'Overlay on …', submenu: sub('overlay') },
       { type: 'separator' },
-      { label: 'Fenster auf …', submenu: sub('window') },
-      { label: 'Overlay auf …', submenu: sub('overlay') },
+      { label: 'Paths between objects', type: 'checkbox', checked: settings.paths !== false, click: () => applyPatch({ paths: settings.paths === false }) },
+      { label: 'Hidden preview', type: 'checkbox', checked: !!settings.hiddenPreview, click: () => applyPatch({ hiddenPreview: !settings.hiddenPreview }) },
       { type: 'separator' },
-      { label: 'Pfade zwischen den Objekten', type: 'checkbox', checked: settings.paths !== false, click: () => applyPatch({ paths: settings.paths === false }) },
-      { label: 'Hidden-Vorschau', type: 'checkbox', checked: !!settings.hiddenPreview, click: () => applyPatch({ hiddenPreview: !settings.hiddenPreview }) },
-      { type: 'separator' },
-      { label: 'Beenden', click: () => app.quit() },
+      { label: 'Quit', click: () => app.quit() },
     ])
   );
 }
 function toggleView(mode) {
   if (mode === 'overlay') {
     applyPatch({ showOverlay: !settings.showOverlay });
-    toast(settings.showOverlay ? 'Overlay an' : 'Overlay aus');
+    toast(settings.showOverlay ? 'Overlay on' : 'Overlay off');
   } else {
     settings.showWindow = !settings.showWindow;
     saveSettings();
@@ -356,11 +355,11 @@ function registerHotkeys() {
     overlayDisplay: () => cycleDisplay('overlay'),
     paths: () => {
       applyPatch({ paths: settings.paths === false });
-      toast(settings.paths ? 'Pfade an' : 'Pfade aus');
+      toast(settings.paths ? 'Paths on' : 'Paths off');
     },
     hidden: () => {
       applyPatch({ hiddenPreview: !settings.hiddenPreview });
-      toast(settings.hiddenPreview ? 'Hidden-Vorschau an' : 'Hidden-Vorschau aus');
+      toast(settings.hiddenPreview ? 'Hidden preview on' : 'Hidden preview off');
     },
     offsetUp: () => nudgeOffset(5),
     offsetDown: () => nudgeOffset(-5),
@@ -415,6 +414,10 @@ function createAnaWin() {
     anaAuto = false; // the user is looking at it: keep it open
     log('focus', { mode: 'analysis', bounds: win.getBounds() });
   });
+  win.on('close', () => {
+    // the reviewer is the main window: closing it quits unless another view is still shown
+    if (!quitting && !settings.showWindow && !settings.showOverlay && !ARGS.analyze) setImmediate(() => app.quit());
+  });
   win.on('closed', () => {
     if (anaWin === win) anaWin = null;
   });
@@ -448,7 +451,7 @@ function setAutoAnalysis(on) {
   settings.autoAnalysis = !!on;
   saveSettings();
   buildTray();
-  toast(on ? 'Analyse nach jedem Play: an' : 'Analyse nach jedem Play: aus');
+  toast(on ? 'Analysis after every play: on' : 'Analysis after every play: off');
 }
 
 let online = null;
@@ -545,7 +548,8 @@ function onTosuMessage(text, recv) {
   const state = String((j.state && j.state.name) || '');
   if (state !== tosu.state) {
     // a new play starts: an automatically opened analysis makes room for the trainer again
-    if (state === 'play' && anaAuto && anaWin && !anaWin.isDestroyed() && anaWin.isVisible()) anaWin.hide();
+    // a new play starts: the reviewer switches to its live tab
+    if (state === 'play' && anaWin && !anaWin.isDestroyed() && anaWin.isVisible()) anaWin.webContents.send('ana:open', { view: 'live' });
     tosu.state = state;
   }
   const f = j.folders || {};
@@ -715,8 +719,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_e, argv) => {
     // "osu! Reviewer.cmd" starts us with --open-hub: bring up the overview instead of the trainer window
-    if (Array.isArray(argv) && argv.includes('--open-hub')) openAnalysis(null, false, undefined, 'progress');
-    else if (!settings.showWindow) toggleView('window');
+    openAnalysis(null, false, undefined, Array.isArray(argv) && argv.includes('--open-hub') ? 'progress' : 'live');
   });
   app.on('window-all-closed', () => {
     /* keep running in the tray; quitting is explicit */
@@ -833,7 +836,12 @@ if (!app.requestSingleInstanceLock()) {
         else if (RENDER_KEYS[k] === 'n' && isFinite(parseFloat(v))) settings[k] = parseFloat(v);
       }
     }
-    if (!settings.showWindow && !settings.showOverlay && ARGS.show !== 'none') settings.showWindow = true;
+    if (!settings.hubMigrated) {
+      // v1.3: the live view lives in the reviewer now; the separate window becomes optional
+      settings.hubMigrated = true;
+      if (typeof ARGS.show !== 'string') settings.showWindow = false;
+      saveSettings();
+    }
 
     log('start', {
       electron: process.versions.electron, node: process.versions.node, hasWebSocket: typeof WebSocket === 'function',
@@ -852,7 +860,7 @@ if (!app.requestSingleInstanceLock()) {
     const hk = registerHotkeys();
     const failed = Object.keys(hk).filter((k) => !hk[k]);
     syncWindows();
-    if (failed.length) setTimeout(() => toast('Tasten belegt: ' + failed.map((k) => settings.hotkeys[k]).join(', ')), 2500);
+    if (failed.length) setTimeout(() => toast('Hotkeys already in use: ' + failed.map((k) => settings.hotkeys[k]).join(', ')), 2500);
 
     if (ARGS.demo) startDemo();
     else if (typeof WebSocket === 'function') connectTosu();
@@ -866,9 +874,9 @@ if (!app.requestSingleInstanceLock()) {
       });
     }
 
-    if (ARGS['open-hub']) {
-      const waitHub = () => (lib.scanning ? setTimeout(waitHub, 300) : openAnalysis(null, false, undefined, 'progress'));
-      setTimeout(waitHub, 300);
+    if (!ARGS.analyze && ARGS.show !== 'none') {
+      // the reviewer is the main window (live tab first, or the overview via "osu! Reviewer.cmd")
+      openAnalysis(null, false, undefined, ARGS['open-hub'] ? 'progress' : 'live');
     }
     if (ARGS.analyze) {
       // test hook: --analyze[=<replay id>] [--ana-seek=<ms>] opens the analysis without focus

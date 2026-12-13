@@ -1,8 +1,8 @@
 @echo off
-rem osu! Trainer starten (Fenster, Overlay, Replay-Analyse). Beenden ueber das Tray-Symbol.
+rem Start osu! Reviewer (live, progress, maps, replays). Quit: close the window or tray -> Quit.
 cd /d "%~dp0"
 if not exist "%~dp0node_modules\electron\dist\electron.exe" (
-  echo Electron fehlt - bitte zuerst "npm install" im Ordner ausfuehren.
+  echo Electron is missing - run "npm install" in this folder first.
   pause
   exit /b 1
 )

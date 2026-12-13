@@ -53,8 +53,11 @@ w.trainer = {
   getSetInfo: async (id) => ({ status: 'ranked', beatmaps: [{ id: 0, checksum: entries.find((e) => e.setId === id).md5, stars: 4.2, cs: 4, ar: 9, od: 8, hp: 5, bpm: 180, length: 120 }] }),
   setAnaSettings: noop, anaStats: (o) => (o.error ? errors.push('anaStats: ' + JSON.stringify(o)) : null),
   onAnaOpen: (cb) => (listeners.open = cb), onAnaNew: (cb) => (listeners.nw = cb),
+  // live renderer (renderer.js)
+  getInit: async () => ({ mode: 'window', settings: {}, hotkeys: { overlay: 'Ctrl+Alt+O' } }), fetchBeatmap: async () => ({ ok: false }),
+  setSettings: noop, stats: noop, onSettings: noop, onToast: noop, onTosu: (cb) => (listeners.tosu = cb),
 };
-for (const f of ['parser.js', 'replay.js', 'analysis.js', 'ui/icons.js', 'ui/util.js', 'ui/charts.js', 'analysis-ui.js', 'ui/hub.js']) {
+for (const f of ['parser.js', 'replay.js', 'analysis.js', 'ui/icons.js', 'ui/util.js', 'ui/charts.js', 'renderer.js', 'analysis-ui.js', 'ui/hub.js']) {
   try {
     w.eval(fs.readFileSync(path.join(app, f), 'utf8'));
   } catch (e) {
@@ -66,22 +69,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   await sleep(3000);
   console.log('summaries', Object.keys(stored).length, 'of', entries.length);
+  console.log('start view', [...w.document.querySelectorAll('.view.on')].map((v) => v.id).join(','), 'live canvas', !!$('#v-live #view'), 'panel fields', $('#panel').querySelectorAll('label').length);
+  $('.tab[data-v="progress"]').click();
+  await sleep(300);
   const prog = $('#v-progress');
+  console.log('dash', !!prog.querySelector('.dash .side'), 'recent minis', prog.querySelectorAll('.mini').length);
   console.log('progress tiles', prog.querySelectorAll('.tile').length, 'charts', prog.querySelectorAll('canvas[data-metric]').length, 'rows', prog.querySelectorAll('.rrow').length);
   console.log('trends', [...prog.querySelectorAll('.chartCard .trend')].map((t) => t.textContent).join(' | '));
   console.log('bars', [...prog.querySelectorAll('.barRow span')].map((t) => t.textContent).join(', '));
   $('.tab[data-v="maps"]').click();
   await sleep(200);
   console.log('maps cards', $('#v-maps').querySelectorAll('.mcard').length, 'view on', $('#v-maps').classList.contains('on'));
-  $('#v-maps .mcard').click();
+  const cards = [...$('#v-maps').querySelectorAll('.mcard')];
+  const big = cards.find((c) => c.textContent.includes('Backstabber')) || cards[0];
+  big.click();
   await sleep(300);
   const mv = $('#v-map');
-  console.log('map view', mv.classList.contains('on'), 'title', mv.querySelector('h1') && mv.querySelector('h1').textContent, 'rows', mv.querySelectorAll('.rrow').length, 'heat', !!mv.querySelector('#heatCv'), 'facts', mv.querySelectorAll('.fact').length);
-  mv.querySelector('.rrow').click();
+  console.log('map view', mv.classList.contains('on'), 'title', mv.querySelector('h1') && mv.querySelector('h1').textContent, 'diffTabs', mv.querySelectorAll('.diffTab').length, 'attempts', mv.querySelectorAll('.arow').length, 'heat', !!mv.querySelector('#heatCv'), 'charts', mv.querySelectorAll('canvas[data-metric]').length);
+  const tabs = mv.querySelectorAll('.diffTab');
+  if (tabs.length > 1) { tabs[tabs.length - 1].click(); await sleep(200); console.log('diff switched, attempts now', mv.querySelectorAll('.arow').length); }
+  mv.querySelector('.arow').click();
   await sleep(600);
   console.log('replay view', $('#v-replay').classList.contains('on'), 'tips', $('#tips').querySelectorAll('.tip').length, 'hero', !!$('#rvHero .grade'), 'charts', $('#charts').querySelectorAll('.card').length);
   $('#rvBack').click();
   await sleep(200);
+  console.log('tips text', $('#tips .tip .tt') && $('#tips .tip .tt').textContent);
   console.log('back ->', [...w.document.querySelectorAll('.view.on')].map((v) => v.id).join(','));
   $('.tab[data-v="replays"]').click();
   await sleep(200);

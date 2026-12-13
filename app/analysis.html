@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: reviewer:">
@@ -12,18 +12,24 @@
     <div class="logo"><i></i><span>osu! <b>reviewer</b></span></div>
     <nav class="tabs" id="tabs">
       <span class="tabInd" id="tabInd"></span>
-      <button class="tab" data-v="progress" data-ic="trending-up">Fortschritt</button>
+      <button class="tab" data-v="live" data-ic="activity">Live</button>
+      <button class="tab" data-v="progress" data-ic="trending-up">Progress</button>
       <button class="tab" data-v="maps" data-ic="layout-grid">Maps</button>
       <button class="tab" data-v="replays" data-ic="list">Replays</button>
     </nav>
-    <label class="search"><span data-ic="search"></span><input id="q" type="search" placeholder="Map, Künstler oder Difficulty suchen …" autocomplete="off"></label>
+    <label class="search"><span data-ic="search"></span><input id="q" type="search" placeholder="Search map, artist or difficulty …" autocomplete="off"></label>
     <div class="status" id="status"></div>
-    <button class="iconBtn" id="gear" title="Einstellungen"><span data-ic="settings"></span></button>
+    <button class="iconBtn" id="hubGear" title="Settings"><span data-ic="settings"></span></button>
   </header>
   <main id="views">
-    <section class="view" id="v-progress"></section>
+    <section class="view" id="v-live">
+      <canvas id="view"></canvas>
+      <button id="gear" title="Live view settings (S)"><span data-ic="sliders-horizontal"></span></button>
+      <div id="panel" class="hidden"></div>
+    </section>
+    <section class="view fit" id="v-progress"></section>
     <section class="view" id="v-maps"></section>
-    <section class="view" id="v-map"></section>
+    <section class="view fit" id="v-map"></section>
     <section class="view" id="v-replays"></section>
     <section class="view" id="v-replay">
       <div class="rv">
@@ -33,14 +39,14 @@
           <section id="viewerBox">
             <canvas id="viewer"></canvas>
             <div class="controls">
-              <button class="btn" id="bPrev" title="Vorheriger Fehler (P)"><span data-ic="skip-back"></span> Fehler</button>
-              <button class="btn" id="bBack" title="2 s zurück (←)"><span data-ic="rewind"></span></button>
-              <button class="btn playBtn" id="bPlay" title="Abspielen/Pause (Leertaste)"></button>
-              <button class="btn" id="bFwd" title="2 s vor (→)"><span data-ic="fast-forward"></span></button>
-              <button class="btn" id="bNext" title="Nächster Fehler (N)">Fehler <span data-ic="skip-forward"></span></button>
+              <button class="btn" id="bPrev" title="Previous mistake (P)"><span data-ic="skip-back"></span> Mistake</button>
+              <button class="btn" id="bBack" title="2 s back (←)"><span data-ic="rewind"></span></button>
+              <button class="btn playBtn" id="bPlay" title="Play/pause (space)"></button>
+              <button class="btn" id="bFwd" title="2 s forward (→)"><span data-ic="fast-forward"></span></button>
+              <button class="btn" id="bNext" title="Next mistake (N)">Mistake <span data-ic="skip-forward"></span></button>
               <button class="btn sp" data-s="0.25">¼×</button><button class="btn sp" data-s="0.5">½×</button><button class="btn sp on" data-s="1">1×</button>
-              <label><input type="checkbox" class="sw" id="optIdeal" checked> Ideallinie</label>
-              <label><input type="checkbox" class="sw" id="optTrail" checked> Cursor-Spur</label>
+              <label><input type="checkbox" class="sw" id="optIdeal" checked> Ideal path</label>
+              <label><input type="checkbox" class="sw" id="optTrail" checked> Cursor trail</label>
               <span class="time num" id="time">0:00</span>
             </div>
             <canvas id="timeline"></canvas>
@@ -52,17 +58,18 @@
   </main>
 </div>
 <div class="menu hidden" id="menu">
-  <label>Analyse nach jedem Play öffnen<input type="checkbox" class="sw" id="optAuto"></label>
-  <label><span>Cover &amp; Sterne online laden<small>assets.ppy.sh / osu.ppy.sh, wird lokal gespeichert</small></span><input type="checkbox" class="sw" id="optOnline"></label>
-  <label id="recalc"><span>Alle Replays neu analysieren<small>z. B. nach einem Update</small></span><span data-ic="refresh-cw"></span></label>
+  <label>Open analysis after every play<input type="checkbox" class="sw" id="optAuto"></label>
+  <label><span>Load covers &amp; star ratings<small>from assets.ppy.sh / osu.ppy.sh, cached locally</small></span><input type="checkbox" class="sw" id="optOnline"></label>
+  <label id="recalc"><span>Re-analyse all replays<small>e.g. after an update</small></span><span data-ic="refresh-cw"></span></label>
 </div>
-<div id="drop" class="hidden">.osr-Replay hier ablegen</div>
+<div id="drop" class="hidden">Drop an .osr replay here</div>
 <script src="parser.js"></script>
 <script src="replay.js"></script>
 <script src="analysis.js"></script>
 <script src="ui/icons.js"></script>
 <script src="ui/util.js"></script>
 <script src="ui/charts.js"></script>
+<script src="renderer.js"></script>
 <script src="analysis-ui.js"></script>
 <script src="ui/hub.js"></script>
 </body>

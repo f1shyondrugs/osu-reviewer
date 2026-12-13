@@ -21,8 +21,8 @@
     sections: 'map', relax: 'info', autopilot: 'info',
   };
   const CAUSE = {
-    aim: 'Daneben geklickt', skipped: 'Note übersprungen', early: 'Viel zu früh', notelock: 'Notelock', late: 'Zu spät',
-    noclick: 'Nicht geklickt', 'noclick-there': 'Nicht geklickt (Cursor war da)',
+    aim: 'Clicked next to it', skipped: 'Skipped a note', early: 'Way too early', notelock: 'Notelock', late: 'Too late',
+    noclick: 'Not clicked', 'noclick-there': 'Not clicked (cursor was there)',
   };
   const RESLABEL = { great: '300', ok: '100', meh: '50', miss: 'Miss' };
 
@@ -53,26 +53,26 @@
   RV.open = async (e, seek) => {
     if (!api || !e) return false;
     const res = await api.loadReplay(e.id);
-    if (!res || !res.ok) return showEmpty('Replay konnte nicht geladen werden.');
-    if (!res.osu) return showEmpty('Zu diesem Replay ist die Beatmap nicht (mehr) installiert.');
+    if (!res || !res.ok) return showEmpty('Could not load the replay.');
+    if (!res.osu) return showEmpty('The beatmap of this replay is not installed (anymore).');
     try {
       return load(e, res.osr, res.osu, seek);
     } catch (err) {
-      return showEmpty('Analyse fehlgeschlagen: ' + (err && err.message));
+      return showEmpty('Analysis failed: ' + (err && err.message));
     }
   };
   RV.loadBytes = (e, bytes, osu) => {
     try {
       return load(e, bytes, osu);
     } catch (err) {
-      return showEmpty('Analyse fehlgeschlagen: ' + (err && err.message));
+      return showEmpty('Analysis failed: ' + (err && err.message));
     }
   };
 
   function load(e, osrBytes, osuText, seek) {
     const replay = R.parseOsr(osrBytes);
     const map = P.parseOsu(osuText);
-    if (map.mode !== 0) return showEmpty('Nur osu!standard-Maps werden analysiert.');
+    if (map.mode !== 0) return showEmpty('Only osu!standard maps can be analysed.');
     rep = A.analyze(map, replay);
     rep.replayHeader = replay;
     entry = e;
@@ -120,7 +120,7 @@
     const grade = UI.gradeOf({ rank: h.lazer && h.lazer.rank, n300: c.great, n100: c.ok, n50: c.meh, miss: c.miss, mods: m.mods });
     const e = entry || { md5: h.beatmapMd5, setId: 0 };
     $('rvHero').innerHTML = UI.coverImg(UI.coverUrls(e, 'cover@2x')) +
-      '<div class="in"><div class="back"><button class="btn" id="rvBack">' + UI.icon('arrow-left') + ' Zurück</button></div>' +
+      '<div class="in"><div class="back"><button class="btn" id="rvBack">' + UI.icon('arrow-left') + ' Back</button></div>' +
       UI.grade(grade, true) +
       '<div class="ttl"><b>' + esc(m.title) + ' <span class="mut" style="display:inline;font-weight:600">[' + esc(m.diff) + ']</span></b>' +
       '<span>' + esc(m.artist) + ' · ' + UI.icon('user') + esc(m.creator) + ' · ' + UI.icon('calendar') + esc(UI.date(m.date)) + ' ' + UI.mods(m.mods) + '</span></div>' +
@@ -136,15 +136,15 @@
   // --------------------------------------------------------------- tips
   function renderTips() {
     const box = $('tips');
-    box.innerHTML = '<h2>' + UI.icon('flame') + 'Deine größten Baustellen</h2>';
+    box.innerHTML = '<h2>' + UI.icon('flame') + 'Biggest problems</h2>';
     const tips = rep.tips;
-    if (!tips.length) box.innerHTML += '<div class="tip top"><div class="hd"><span class="ico">' + UI.icon('check') + '</span><span class="tt">Keine auffälligen Fehler</span></div><div class="tx">Sauberes Play – weiter so.</div></div>';
+    if (!tips.length) box.innerHTML += '<div class="tip top"><div class="hd"><span class="ico">' + UI.icon('check') + '</span><span class="tt">No notable mistakes</span></div><div class="tx">Clean play – keep it up.</div></div>';
     tips.forEach((tip, i) => {
       const el = document.createElement('div');
       el.className = 'tip' + (i === 0 ? ' top' : '');
       el.style.setProperty('--i', i);
       el.innerHTML = '<div class="hd"><span class="ico">' + UI.icon(TIP_ICON[tip.id] || 'info') + '</span><span class="tt">' + esc(tip.title) + '</span></div><div class="tx">' + esc(tip.text) + '</div>' +
-        (tip.examples.length ? '<div class="ex"><button data-d="-1">' + UI.icon('chevron-left') + '</button><span>' + UI.icon('play') + ' Beispiel <b>1</b>/' + tip.examples.length + '</span><button data-d="1">' + UI.icon('chevron-right') + '</button></div>' : '');
+        (tip.examples.length ? '<div class="ex"><button data-d="-1">' + UI.icon('chevron-left') + '</button><span>' + UI.icon('play') + ' Example <b>1</b>/' + tip.examples.length + '</span><button data-d="1">' + UI.icon('chevron-right') + '</button></div>' : '');
       tip.idx = 0;
       el.addEventListener('click', (ev) => {
         if (!tip.examples.length) return;
@@ -180,23 +180,23 @@
     let cls;
     const tStat = Am.sdAlong > 0 ? Am.meanAlong / (Am.sdAlong / Math.sqrt(Am.n)) : 0;
     if (m.mods.includes('AP')) {
-      verdict = 'Autopilot – Aim nicht bewertet';
+      verdict = 'Autopilot – aim not rated';
       cls = '';
     } else if (Am.n < 6) {
-      verdict = 'Zu wenige Sprünge für eine Aussage';
+      verdict = 'Not enough jumps to tell';
       cls = '';
     } else if (Am.meanAlong >= 0.12 * r && tStat >= 2.5) {
-      verdict = 'Ja – du überflickst (Ø ' + sign(Am.meanAlong) + ' px)';
+      verdict = 'Yes – you overflick (avg ' + sign(Am.meanAlong) + ' px)';
       cls = 'bad';
     } else if (Am.meanAlong <= -0.12 * r && tStat <= -2.5) {
-      verdict = 'Nein – eher zu kurz (Ø ' + sign(Am.meanAlong) + ' px)';
+      verdict = 'No – rather too short (avg ' + sign(Am.meanAlong) + ' px)';
       cls = 'warn';
     } else {
-      verdict = 'Nein – du landest im Schnitt mittig (Ø ' + sign(Am.meanAlong) + ' px)';
+      verdict = 'No – you land centred on average (avg ' + sign(Am.meanAlong) + ' px)';
       cls = 'good';
     }
     const pct = (a) => (Am.n ? Math.round((100 * a) / Am.n) : 0) + ' %';
-    const timingVerdict = m.mods.includes('RX') ? 'Relax – Timing nicht bewertet' : (Math.abs(T.mean) < 3 ? 'Gut getroffen' : 'Ø ' + Math.abs(T.mean).toFixed(1) + ' ms zu ' + (T.mean > 0 ? 'spät' : 'früh'));
+    const timingVerdict = m.mods.includes('RX') ? 'Relax – timing not rated' : (Math.abs(T.mean) < 3 ? 'Well centred' : 'Avg ' + Math.abs(T.mean).toFixed(1) + ' ms too ' + (T.mean > 0 ? 'late' : 'early'));
     const causes = Object.keys(rep.misses.causes).sort((a, b) => rep.misses.causes[b] - rep.misses.causes[a]);
     const maxCause = causes.length ? rep.misses.causes[causes[0]] : 1;
     const S = rep.sliders;
@@ -205,25 +205,25 @@
     box.innerHTML =
       '<div class="card" style="--i:0"><h2>' + UI.icon('crosshair') + 'Overflick?</h2><div class="verdict ' + cls + '">' + esc(verdict) + '</div>' +
       '<canvas id="cScatter" height="230"></canvas>' +
-      '<div class="kv"><span>Sprünge ausgewertet</span><b>' + Am.n + '</b><span>Hinter der Mitte (zu weit)</span><b>' + pct(Am.over) + '</b>' +
-      '<span>Vor der Mitte (zu kurz)</span><b>' + pct(Am.under) + '</b><span>Drüber hinaus + zurück</span><b>' + pct(Am.corrected) + '</b>' +
-      '<span>Seitliche Streuung</span><b>±' + Am.sdAcross.toFixed(0) + ' px</b></div></div>' +
-      '<div class="card" style="--i:1"><h2>' + UI.icon('route') + 'Nach Sprungweite</h2><canvas id="cBins" height="120"></canvas>' +
-      (Am.horiz.n >= 4 && Am.vert.n >= 4 ? '<div class="kv"><span>Waagerecht (n=' + Am.horiz.n + ')</span><b>' + sign(Am.horiz.along) + ' px</b><span>Senkrecht (n=' + Am.vert.n + ')</span><b>' + sign(Am.vert.along) + ' px</b></div>' : '') + '</div>' +
+      '<div class="kv"><span>Jumps analysed</span><b>' + Am.n + '</b><span>Past the centre (too far)</span><b>' + pct(Am.over) + '</b>' +
+      '<span>Before the centre (too short)</span><b>' + pct(Am.under) + '</b><span>Overshoot + correction</span><b>' + pct(Am.corrected) + '</b>' +
+      '<span>Sideways spread</span><b>±' + Am.sdAcross.toFixed(0) + ' px</b></div></div>' +
+      '<div class="card" style="--i:1"><h2>' + UI.icon('route') + 'By jump distance</h2><canvas id="cBins" height="120"></canvas>' +
+      (Am.horiz.n >= 4 && Am.vert.n >= 4 ? '<div class="kv"><span>Horizontal (n=' + Am.horiz.n + ')</span><b>' + sign(Am.horiz.along) + ' px</b><span>Vertical (n=' + Am.vert.n + ')</span><b>' + sign(Am.vert.along) + ' px</b></div>' : '') + '</div>' +
       '<div class="card" style="--i:2"><h2>' + UI.icon('timer') + 'Timing</h2><div class="verdict">' + esc(timingVerdict) + '</div><canvas id="cHist" height="130"></canvas>' +
-      '<div class="kv"><span>Unstable Rate</span><b>' + T.ur.toFixed(0) + '</b><span>Früh / spät</span><b>' + T.early + ' / ' + T.late + '</b>' +
-      (T.byCat.jump.n >= 5 ? '<span>Sprünge Ø</span><b>' + sign(T.byCat.jump.mean, 1) + ' ms</b>' : '') +
-      (T.byCat.stream.n >= 5 ? '<span>Streams Ø</span><b>' + sign(T.byCat.stream.mean, 1) + ' ms</b>' : '') +
-      (keysBoth ? '<span>Linke Taste Ø</span><b>' + sign(T.byKey[1].mean, 1) + ' ms</b><span>Rechte Taste Ø</span><b>' + sign(T.byKey[2].mean, 1) + ' ms</b>' : '<span>Tasten</span><b>nur eine benutzt</b>') +
+      '<div class="kv"><span>Unstable Rate</span><b>' + T.ur.toFixed(0) + '</b><span>Early / late</span><b>' + T.early + ' / ' + T.late + '</b>' +
+      (T.byCat.jump.n >= 5 ? '<span>Jumps avg</span><b>' + sign(T.byCat.jump.mean, 1) + ' ms</b>' : '') +
+      (T.byCat.stream.n >= 5 ? '<span>Streams avg</span><b>' + sign(T.byCat.stream.mean, 1) + ' ms</b>' : '') +
+      (keysBoth ? '<span>Left key avg</span><b>' + sign(T.byKey[1].mean, 1) + ' ms</b><span>Right key avg</span><b>' + sign(T.byKey[2].mean, 1) + ' ms</b>' : '<span>Keys</span><b>only one used</b>') +
       '</div></div>' +
       '<div class="card" style="--i:3"><h2>' + UI.icon('circle-x') + 'Misses (' + rep.misses.n + ')</h2>' +
-      (causes.length ? causes.map((k) => '<div class="kv"><span>' + esc(CAUSE[k] || k) + '</span><b>' + rep.misses.causes[k] + '</b></div><div class="bar"><i style="width:' + Math.round((100 * rep.misses.causes[k]) / maxCause) + '%"></i></div>').join('') : '<div class="mut">Keine Misses – stark!</div>') +
+      (causes.length ? causes.map((k) => '<div class="kv"><span>' + esc(CAUSE[k] || k) + '</span><b>' + rep.misses.causes[k] + '</b></div><div class="bar"><i style="width:' + Math.round((100 * rep.misses.causes[k]) / maxCause) + '%"></i></div>').join('') : '<div class="mut">No misses – nice!</div>') +
       '</div>' +
-      '<div class="card" style="--i:4"><h2>' + UI.icon('spline') + 'Slider (' + S.count + ')</h2><div class="kv"><span>Sliderbreaks</span><b>' + S.breaks + '</b><span>… zu früh losgelassen</span><b>' + S.released + '</b>' +
-      '<span>… rausgerutscht</span><b>' + S.slipped + '</b><span>Sliderenden verpasst</span><b>' + S.tailMiss + '</b></div></div>' +
+      '<div class="card" style="--i:4"><h2>' + UI.icon('spline') + 'Slider (' + S.count + ')</h2><div class="kv"><span>Slider breaks</span><b>' + S.breaks + '</b><span>… released early</span><b>' + S.released + '</b>' +
+      '<span>… slipped out</span><b>' + S.slipped + '</b><span>Missed slider ends</span><b>' + S.tailMiss + '</b></div></div>' +
       '<div class="card mut" style="--i:5" title="Die Analyse spielt dein Replay mit den Regeln von osu!lazer nach. Hier der Vergleich mit lazers eigenem Ergebnis.">' +
-      '<h2>' + UI.icon('check') + 'Abgleich mit osu!</h2>300/100/50/Miss laut osu!: ' + c.lazer.great + '/' + c.lazer.ok + '/' + c.lazer.meh + '/' + c.lazer.miss +
-      '<br>Nachgerechnet: ' + c.sim.great + '/' + c.sim.ok + '/' + c.sim.meh + '/' + c.sim.miss + (c.spinners ? ' (' + c.spinners + ' Spinner nicht bewertet)' : '') + '</div>';
+      '<h2>' + UI.icon('check') + 'Check against osu!</h2>300/100/50/miss by osu!: ' + c.lazer.great + '/' + c.lazer.ok + '/' + c.lazer.meh + '/' + c.lazer.miss +
+      '<br>Recalculated: ' + c.sim.great + '/' + c.sim.ok + '/' + c.sim.meh + '/' + c.sim.miss + (c.spinners ? ' (' + c.spinners + ' spinner not rated)' : '') + '</div>';
     drawScatter();
     drawBins();
     drawHist();
@@ -272,11 +272,11 @@
     g.fillStyle = COL.mut;
     g.font = '11px Segoe UI';
     g.textAlign = 'left';
-    g.fillText('← zu kurz', 6, h - 8);
+    g.fillText('← too short', 6, h - 8);
     g.textAlign = 'right';
-    g.fillText('zu weit →', w - 6, h - 8);
+    g.fillText('too far →', w - 6, h - 8);
     g.textAlign = 'center';
-    g.fillText('Sprungrichtung →', cx, 13);
+    g.fillText('jump direction →', cx, 13);
     scatterPts = [];
     for (const o of rep.objects) {
       if (o.cat !== 'jump' || !o.aim) continue;
@@ -312,7 +312,7 @@
       }
       if (best) showMoment(best.t);
     };
-    cv.title = 'Wo du bei Sprüngen relativ zur Kreismitte klickst. Punkt anklicken = im Replay zeigen.';
+    cv.title = 'Where you click on jumps relative to the circle centre. Click a dot to see it in the replay.';
   }
 
   function drawBins() {
@@ -346,7 +346,7 @@
     g.moveTo(cx, 0);
     g.lineTo(cx, h);
     g.stroke();
-    cv.title = 'Durchschnittliche Abweichung entlang der Sprungrichtung: rechts = zu weit (Overflick), links = zu kurz.';
+    cv.title = 'Average error along the jump direction: right = too far (overflick), left = too short.';
   }
 
   function drawHist() {
@@ -393,9 +393,9 @@
     g.fillStyle = COL.mut;
     g.font = '11px Segoe UI';
     g.textAlign = 'left';
-    g.fillText('früh −' + span + ' ms', 0, h - 3);
+    g.fillText('early −' + span + ' ms', 0, h - 3);
     g.textAlign = 'right';
-    g.fillText('spät +' + span + ' ms', w, h - 3);
+    g.fillText('late +' + span + ' ms', w, h - 3);
     cv.title = 'Verteilung deiner Klick-Abweichungen (Echtzeit-ms). Pinke Linie = dein Durchschnitt.';
   }
 
@@ -690,11 +690,11 @@
     }
     if (last) {
       const lines = [];
-      lines.push((last.kind === 'slider' ? 'Slider' : 'Kreis') + ' ' + (last.i + 1) + ' · ' + (last.res === 'miss' ? 'Miss – ' + (CAUSE[last.cause] || '') : RESLABEL[last.res]));
-      if (last.off !== null && last.res !== 'miss') lines.push('Timing ' + sign(last.off, 1) + ' ms (' + (last.off < 0 ? 'früh' : 'spät') + ')');
+      lines.push((last.kind === 'slider' ? 'Slider' : 'Circle') + ' ' + (last.i + 1) + ' · ' + (last.res === 'miss' ? 'Miss – ' + (CAUSE[last.cause] || '') : RESLABEL[last.res]));
+      if (last.off !== null && last.res !== 'miss') lines.push('Timing ' + sign(last.off, 1) + ' ms (' + (last.off < 0 ? 'early' : 'late') + ')');
       if (last.aim && last.cat === 'jump') {
         const al = last.aim.along;
-        lines.push('Sprung ' + Math.round(last.D) + ' px · ' + (Math.abs(al) < 0.2 * r ? 'mittig' : al > 0 ? Math.round(al) + ' px zu weit' : Math.round(-al) + ' px zu kurz') + (last.aim.corrected ? ' · drüber + zurück' : ''));
+        lines.push('Jump ' + Math.round(last.D) + ' px · ' + (Math.abs(al) < 0.2 * r ? 'centred' : al > 0 ? Math.round(al) + ' px too far' : Math.round(-al) + ' px too short') + (last.aim.corrected ? ' · overshoot + back' : ''));
       }
       g.font = '13px Segoe UI';
       const bw = Math.max(...lines.map((s) => g.measureText(s).width)) + 20;
@@ -757,8 +757,8 @@
     g.fillStyle = COL.mut;
     g.font = '10px Segoe UI';
     g.textAlign = 'left';
-    g.fillText('früh', 4, 22);
-    g.fillText('spät', 4, TH - 14);
+    g.fillText('early', 4, 22);
+    g.fillText('late', 4, TH - 14);
     g.fillStyle = COL.miss;
     g.fillText('Miss', TW - 30, 10);
     // playhead

@@ -436,9 +436,9 @@
     const under = jumps.filter((h) => h.aim.along < -0.35 * r);
     const corrected = jumps.filter((h) => h.aim.corrected);
     const bins = [
-      { label: 'kurz', lo: 0, hi: 150 },
-      { label: 'mittel', lo: 150, hi: 250 },
-      { label: 'weit', lo: 250, hi: 1e9 },
+      { label: 'short', lo: 0, hi: 150 },
+      { label: 'medium', lo: 150, hi: 250 },
+      { label: 'long', lo: 250, hi: 1e9 },
     ].map((b) => {
       const v = jumps.filter((h) => h.jump.D >= b.lo && h.jump.D < b.hi);
       const al = v.map((h) => h.aim.along);
@@ -550,7 +550,7 @@
   }
 
   // ---------------------------------------------------------------- tips
-  // German coaching tips, most important first. Each tip carries example times for the replay viewer.
+  // Coaching tips, most important first. Each tip carries example times for the replay viewer.
   function tips(rep) {
     const out = [];
     const r = rep.meta.radius;
@@ -568,47 +568,47 @@
       const underPct = A.under / A.n;
       const tStat = A.sdAlong > 0 ? A.meanAlong / (A.sdAlong / Math.sqrt(A.n)) : 0;
       const overall = Math.abs(A.meanAlong) >= 0.12 * r && Math.abs(tStat) >= 2.5;
-      // or only on one jump length (e.g. far jumps)
+      // or only on one jump length (e.g. long jumps)
       const binHit = overall ? null : A.bins.find((b) => b.n >= 10 && b.sd > 0 && Math.abs(b.along) >= 0.15 * r && Math.abs(b.along / (b.sd / Math.sqrt(b.n))) >= 2.5);
       if (binHit) {
         const o = binHit.along > 0;
         out.push({
           id: o ? 'overflick' : 'underaim', sev: (o ? binHit.over : binHit.under) * 1.2 + 1, icon: o ? '↗' : '↙',
-          title: o ? 'Overflick bei ' + binHit.label + 'en Sprüngen' : 'Zu kurz bei ' + binHit.label + 'en Sprüngen',
-          text: 'Bei ' + binHit.label + 'en Sprüngen (' + (binHit.hi < 1e8 ? binHit.lo + '–' + binHit.hi : '≥' + binHit.lo) + ' px, n=' + binHit.n + ') landest du Ø ' + px(Math.abs(binHit.along)) +
-            (o ? ' hinter der Mitte. Bei dieser Weite früher abbremsen.' : ' vor der Mitte. Bei dieser Weite durch den Kreis hindurch zielen.'),
+          title: o ? 'Overflicking ' + binHit.label + ' jumps' : 'Undershooting ' + binHit.label + ' jumps',
+          text: 'On ' + binHit.label + ' jumps (' + (binHit.hi < 1e8 ? binHit.lo + '–' + binHit.hi : '≥' + binHit.lo) + ' px, n=' + binHit.n + ') you land ' + px(Math.abs(binHit.along)) +
+            (o ? ' past the centre on average. Brake earlier on this distance.' : ' short of the centre on average. Aim through the circle on this distance.'),
           examples: ex((q) => q.cat === 'jump' && q.aim && q.D >= binHit.lo && q.D < binHit.hi && (o ? q.aim.along > 0.35 * r : q.aim.along < -0.35 * r)),
         });
       }
       if (overall && A.meanAlong > 0) {
         const worst = A.bins.filter((b) => b.n >= 3).sort((a, b) => b.over / b.n - a.over / a.n)[0];
         let where = '';
-        if (worst && worst.over / worst.n > overPct + 0.1) where = ' Am schlimmsten bei ' + worst.label + 'en Sprüngen (' + Math.round((100 * worst.over) / worst.n) + ' %).';
+        if (worst && worst.over / worst.n > overPct + 0.1) where = ' Worst on ' + worst.label + ' jumps (' + Math.round((100 * worst.over) / worst.n) + ' %).';
         if (A.horiz.n >= 4 && A.vert.n >= 4) {
           const h = A.horiz.over / A.horiz.n;
           const v = A.vert.over / A.vert.n;
-          if (h > v + 0.15) where += ' Vor allem bei waagerechten Sprüngen.';
-          else if (v > h + 0.15) where += ' Vor allem bei senkrechten Sprüngen.';
+          if (h > v + 0.15) where += ' Mostly on horizontal jumps.';
+          else if (v > h + 0.15) where += ' Mostly on vertical jumps.';
         }
         out.push({
-          id: 'overflick', sev: overPct * A.n * 1.2, icon: '↗', title: 'Du überflickst',
-          text: Math.round(overPct * 100) + ' % deiner Sprünge landen hinter der Kreismitte (Ø ' + px(A.meanAlong) + ' zu weit).' + where +
-            ' Ziel bewusst auf die Mitte, Bewegung früher abbremsen; wenn es überall passiert: Sensitivität etwas runter.',
+          id: 'overflick', sev: overPct * A.n * 1.2, icon: '↗', title: 'You overflick',
+          text: Math.round(overPct * 100) + ' % of your jumps land past the circle centre (avg ' + px(A.meanAlong) + ' too far).' + where +
+            ' Aim for the centre and brake earlier; if it happens everywhere, lower your sensitivity a bit.',
           examples: ex((o) => o.cat === 'jump' && o.aim && o.aim.along > 0.35 * r),
         });
       } else if (overall && A.meanAlong < 0) {
         out.push({
-          id: 'underaim', sev: underPct * A.n * 1.2, icon: '↙', title: 'Du zielst zu kurz',
-          text: Math.round(underPct * 100) + ' % deiner Sprünge landen vor der Kreismitte (Ø ' + px(-A.meanAlong) + ' zu kurz). ' +
-            'Durch den Kreis hindurch zielen, nicht nur bis zum Rand; ggf. Sensitivität etwas hoch.',
+          id: 'underaim', sev: underPct * A.n * 1.2, icon: '↙', title: 'You aim too short',
+          text: Math.round(underPct * 100) + ' % of your jumps land before the circle centre (avg ' + px(-A.meanAlong) + ' short). ' +
+            'Aim through the circle, not just to its edge; maybe raise your sensitivity a bit.',
           examples: ex((o) => o.cat === 'jump' && o.aim && o.aim.along < -0.35 * r),
         });
       }
       if (A.corrected / A.n >= 0.15) {
         out.push({
-          id: 'corrected', sev: (A.corrected / A.n) * A.n * 0.8, icon: '↩', title: 'Über das Ziel hinaus und zurück',
-          text: 'Bei ' + A.corrected + ' von ' + A.n + ' Sprüngen fliegt der Cursor erst über den Kreis hinaus (Ø ' + px(A.trajOver) + ') und korrigiert dann zurück. ' +
-            'Das kostet Zeit und Genauigkeit – ruhiger und gezielter flicken.',
+          id: 'corrected', sev: (A.corrected / A.n) * A.n * 0.8, icon: '↩', title: 'Past the target and back',
+          text: 'On ' + A.corrected + ' of ' + A.n + ' jumps the cursor first flies past the circle (avg ' + px(A.trajOver) + ') and then corrects back. ' +
+            'That costs time and accuracy – flick calmer and more deliberately.',
           examples: ex((o) => o.aim && o.aim.corrected),
         });
       }
@@ -619,34 +619,34 @@
     const aimM = (M.causes.aim || 0) + (M.causes.skipped || 0);
     if (aimM > 0) {
       const d = M.aimDir;
-      const dir = d.over > d.under && d.over >= d.side ? ' – meistens zu weit (Overflick)' : d.under > d.over && d.under >= d.side ? ' – meistens zu kurz' : d.side > 0 ? ' – oft seitlich daneben' : '';
+      const dir = d.over > d.under && d.over >= d.side ? ' – mostly too far (overflick)' : d.under > d.over && d.under >= d.side ? ' – mostly too short' : d.side > 0 ? ' – often off to the side' : '';
       out.push({
-        id: 'aimmiss', sev: aimM * 3, icon: '◎', title: aimM + '× daneben geklickt',
-        text: 'Geklickt, aber nicht auf dem Kreis' + dir + '.' + (M.causes.skipped ? ' ' + M.causes.skipped + '× dabei schon den nächsten Kreis getroffen (Note übersprungen).' : ''),
+        id: 'aimmiss', sev: aimM * 3, icon: '◎', title: aimM + '× clicked next to the circle',
+        text: 'You clicked, but not on the circle' + dir + '.' + (M.causes.skipped ? ' ' + M.causes.skipped + '× you already hit the next circle (skipped a note).' : ''),
         examples: ex((o) => o.res === 'miss' && (o.cause === 'aim' || o.cause === 'skipped')),
       });
     }
     const noClick = (M.causes.noclick || 0) + (M.causes['noclick-there'] || 0);
     if (noClick > 0) {
       out.push({
-        id: 'noclick', sev: noClick * 2.5, icon: '✋', title: noClick + '× nicht geklickt',
-        text: (M.causes['noclick-there'] ? M.causes['noclick-there'] + '× war der Cursor sogar auf dem Kreis, aber kein Klick kam – Rhythmus verloren oder zu wenig getappt. ' : '') +
-          'Bei Streams/Triples auf das Tappen achten (Fingerwechsel, Rhythmus mitzählen).',
+        id: 'noclick', sev: noClick * 2.5, icon: '✋', title: noClick + '× not clicked',
+        text: (M.causes['noclick-there'] ? M.causes['noclick-there'] + '× the cursor was even on the circle but no click came – lost the rhythm or under-tapped. ' : '') +
+          'Watch your tapping on streams/triples (alternate, count the rhythm).',
         examples: ex((o) => o.res === 'miss' && (o.cause === 'noclick' || o.cause === 'noclick-there')),
       });
     }
     const early = (M.causes.early || 0) + (M.causes.notelock || 0);
     if (early > 0) {
       out.push({
-        id: 'earlymiss', sev: early * 2.5, icon: '⏪', title: early + '× viel zu früh geklickt',
-        text: 'Der Klick kam deutlich vor dem Kreis' + (M.causes.notelock ? ' (' + M.causes.notelock + '× Notelock: der vorherige Kreis war noch aktiv)' : '') + '. Lass den Approach Circle ganz zulaufen.',
+        id: 'earlymiss', sev: early * 2.5, icon: '⏪', title: early + '× clicked way too early',
+        text: 'The click came well before the circle' + (M.causes.notelock ? ' (' + M.causes.notelock + '× notelock: the previous circle was still active)' : '') + '. Let the approach circle close completely.',
         examples: ex((o) => o.res === 'miss' && (o.cause === 'early' || o.cause === 'notelock')),
       });
     }
     if (M.causes.late) {
       out.push({
-        id: 'latemiss', sev: M.causes.late * 2.5, icon: '⏩', title: M.causes.late + '× zu spät geklickt',
-        text: 'Cursor war da, der Klick kam aber nach dem Trefferfenster.',
+        id: 'latemiss', sev: M.causes.late * 2.5, icon: '⏩', title: M.causes.late + '× clicked too late',
+        text: 'The cursor was there, but the click came after the hit window.',
         examples: ex((o) => o.res === 'miss' && o.cause === 'late'),
       });
     }
@@ -657,10 +657,10 @@
       if (Math.abs(T.mean) >= 4) {
         const late = T.mean > 0;
         out.push({
-          id: 'bias', sev: Math.min(12, Math.abs(T.mean) / 2) + T.n * 0.01, icon: late ? '🐢' : '🐇', title: 'Im Schnitt ' + Math.abs(round(T.mean, 1)) + ' ms zu ' + (late ? 'spät' : 'früh'),
-          text: Math.round((100 * (late ? T.late : T.early)) / T.n) + ' % deiner Klicks sind ' + (late ? 'spät' : 'früh') + '. ' +
-            (Math.abs(T.mean) >= 10 ? 'Wenn das auf jeder Map so ist: Audio-Offset in osu! um ca. ' + (late ? '+' : '') + Math.round(T.mean) + ' ms anpassen. ' : '') +
-            'Auf den Beat hören, nicht nur auf den Approach Circle schauen.',
+          id: 'bias', sev: Math.min(12, Math.abs(T.mean) / 2) + T.n * 0.01, icon: late ? '🐢' : '🐇', title: 'On average ' + Math.abs(round(T.mean, 1)) + ' ms too ' + (late ? 'late' : 'early'),
+          text: Math.round((100 * (late ? T.late : T.early)) / T.n) + ' % of your clicks are ' + (late ? 'late' : 'early') + '. ' +
+            (Math.abs(T.mean) >= 10 ? 'If it is like this on every map: adjust the audio offset in osu! by about ' + (late ? '+' : '') + Math.round(T.mean) + ' ms. ' : '') +
+            'Listen to the beat instead of only watching the approach circle.',
           examples: [],
         });
       }
@@ -672,28 +672,28 @@
         const early = w.mean < 0;
         const sign = (v) => (v > 0 ? '+' : '') + round(v, 1);
         out.push({
-          id: 'catbias', sev: Math.abs(s.mean - j.mean) / 2, icon: '⏱', title: (jumpWorse ? 'Bei Sprüngen' : 'Bei Streams') + ' klickst du ' + (early ? 'zu früh' : 'zu spät'),
-          text: 'Sprünge Ø ' + sign(j.mean) + ' ms, Streams Ø ' + sign(s.mean) + ' ms. ' +
+          id: 'catbias', sev: Math.abs(s.mean - j.mean) / 2, icon: '⏱', title: (jumpWorse ? 'On jumps' : 'On streams') + ' you click too ' + (early ? 'early' : 'late'),
+          text: 'Jumps avg ' + sign(j.mean) + ' ms, streams avg ' + sign(s.mean) + ' ms. ' +
             (jumpWorse
-              ? early ? 'Du klickst schon im Anflug – erst ankommen, dann klicken.' : 'Der Sprung dauert zu lang – früher losbewegen (Approach Circle lesen).'
-              : early ? 'Bei Streams rushst du – Tempo halten.' : 'Bei Streams hängst du hinterher – Finger lockern, Tempo kontrollieren.'),
+              ? early ? 'You click while still moving – arrive first, then click.' : 'The jump takes too long – start moving earlier (read the approach circle).'
+              : early ? 'You rush streams – keep the tempo.' : 'You fall behind on streams – relax your fingers, control the tempo.'),
           examples: objs.filter((o) => o.cat === (jumpWorse ? 'jump' : 'stream') && o.off !== null && (early ? o.off < -rep.timing.windows.great : o.off > rep.timing.windows.great)).slice(0, 12).map((o) => o.t),
         });
       }
       const k1 = T.byKey[1];
       const k2 = T.byKey[2];
       if (k1.n >= 15 && k2.n >= 15 && Math.abs(k1.mean - k2.mean) >= 7) {
-        const slow = k1.mean > k2.mean ? 'linke' : 'rechte';
+        const slow = k1.mean > k2.mean ? 'left' : 'right';
         out.push({
-          id: 'keybias', sev: Math.abs(k1.mean - k2.mean) / 2, icon: '⌨', title: 'Deine ' + slow + ' Taste ist langsamer',
-          text: 'Links Ø ' + round(k1.mean, 1) + ' ms, rechts Ø ' + round(k2.mean, 1) + ' ms. Der ' + slow + ' Finger kommt später – gezielt Alternieren üben.',
+          id: 'keybias', sev: Math.abs(k1.mean - k2.mean) / 2, icon: '⌨', title: 'Your ' + slow + ' key is slower',
+          text: 'Left avg ' + round(k1.mean, 1) + ' ms, right avg ' + round(k2.mean, 1) + ' ms. Your ' + slow + ' finger comes later – practise alternating.',
           examples: [],
         });
       }
       if (T.halves[1].ur > T.halves[0].ur * 1.25 && T.halves[1].ur - T.halves[0].ur > 20) {
         out.push({
-          id: 'stamina', sev: 3, icon: '🔋', title: 'Zweite Hälfte ungenauer',
-          text: 'UR erste Hälfte ' + Math.round(T.halves[0].ur) + ', zweite Hälfte ' + Math.round(T.halves[1].ur) + ' – Ausdauer oder Konzentration lässt nach.',
+          id: 'stamina', sev: 3, icon: '🔋', title: 'Second half less accurate',
+          text: 'UR first half ' + Math.round(T.halves[0].ur) + ', second half ' + Math.round(T.halves[1].ur) + ' – stamina or focus drops.',
           examples: [],
         });
       }
@@ -703,34 +703,34 @@
     const S = rep.sliders;
     if (S.breaks > 0) {
       const parts = [];
-      if (S.released) parts.push(S.released + '× Taste zu früh losgelassen');
-      if (S.slipped) parts.push(S.slipped + '× aus dem Slider-Ball gerutscht');
-      if (S.wrongKey) parts.push(S.wrongKey + '× mit der falschen Taste gehalten');
+      if (S.released) parts.push(S.released + '× released the key too early');
+      if (S.slipped) parts.push(S.slipped + '× slipped out of the slider ball');
+      if (S.wrongKey) parts.push(S.wrongKey + '× held with the wrong key');
       out.push({
-        id: 'sliderbreak', sev: S.breaks * 2, icon: '〰', title: S.breaks + '× Sliderbreak',
-        text: parts.join(', ') + '. Slider bis zum Ende halten und dem Ball folgen.',
+        id: 'sliderbreak', sev: S.breaks * 2, icon: '〰', title: S.breaks + '× slider break',
+        text: parts.join(', ') + '. Hold sliders to the end and follow the ball.',
         examples: rep.sliderEvents.filter((e) => e.kind !== 'tail').slice(0, 12).map((e) => e.t),
       });
     }
     if (S.tailMiss >= 3) {
       out.push({
-        id: 'sliderend', sev: S.tailMiss * 0.5, icon: '⤓', title: S.tailMiss + '× Sliderende verpasst',
-        text: 'Kostet keine Combo, aber Genauigkeit/Score. Meist zu früh losgelassen (' + S.tailReleased + '×).',
+        id: 'sliderend', sev: S.tailMiss * 0.5, icon: '⤓', title: S.tailMiss + '× missed slider end',
+        text: 'Costs no combo, but accuracy/score. Mostly released too early (' + S.tailReleased + '×).',
         examples: rep.sliderEvents.filter((e) => e.kind === 'tail').slice(0, 12).map((e) => e.t),
       });
     }
 
-    // sections to practice
+    // sections to practise
     if (rep.sections.length) {
       out.push({
-        id: 'sections', sev: 1, icon: '📍', title: 'Diese Stellen üben',
-        text: rep.sections.slice(0, 3).map((s) => s.label + ' (' + [s.miss && s.miss + ' Miss', s.breaks && s.breaks + ' Sliderbreak', s.meh && s.meh + '× 50', s.ok && s.ok + '× 100'].filter(Boolean).join(', ') + ')').join(' · '),
+        id: 'sections', sev: 1, icon: '📍', title: 'Practise these parts',
+        text: rep.sections.slice(0, 3).map((s) => s.label + ' (' + [s.miss && s.miss + ' miss', s.breaks && s.breaks + ' slider break', s.meh && s.meh + '× 50', s.ok && s.ok + '× 100'].filter(Boolean).join(', ') + ')').join(' · '),
         examples: rep.sections.slice(0, 3).map((s) => s.start),
       });
     }
 
-    if (relax) out.push({ id: 'relax', sev: 0, icon: 'ℹ', title: 'Relax-Mod', text: 'Mit Relax klickt das Spiel für dich – Timing-Tipps sind deshalb ausgeblendet.', examples: [] });
-    if (autopilot) out.push({ id: 'autopilot', sev: 0, icon: 'ℹ', title: 'Autopilot-Mod', text: 'Mit Autopilot zielt das Spiel für dich – Aim-Tipps sind deshalb ausgeblendet.', examples: [] });
+    if (relax) out.push({ id: 'relax', sev: 0, icon: 'ℹ', title: 'Relax mod', text: 'With Relax the game clicks for you – timing tips are hidden.', examples: [] });
+    if (autopilot) out.push({ id: 'autopilot', sev: 0, icon: 'ℹ', title: 'Autopilot mod', text: 'With Autopilot the game aims for you – aim tips are hidden.', examples: [] });
     out.sort((a, b) => b.sev - a.sev);
     return out;
   }
