@@ -7,7 +7,8 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const linux = require('./linux.js');
 const { Library } = require('./library.js');
 const { Online, SummaryStore, MediaIndex, fileResponse } = require('./online.js');
 const { DiscordPresence } = require('./discord.js');
@@ -571,7 +572,8 @@ function maybeStartTosu() {
     try {
       tosu.spawns++;
       tosu.lastSpawn = Date.now();
-      const child = spawn(exe, [], { cwd: path.dirname(exe), windowsHide: true, stdio: 'ignore' });
+      const env = process.platform === 'linux' ? linux.tosuEnv(app.getPath('userData'), process.env) : process.env;
+      const child = spawn(exe, [], { cwd: path.dirname(exe), env, windowsHide: true, stdio: 'ignore' });
       tosu.child = child;
       child.on('exit', () => {
         if (tosu.child === child) tosu.child = null;
@@ -804,14 +806,45 @@ function pollTosu() {
   });
 }
 
+// Linux: say so when the system (not a closed osu!) is why there is no live data
+function ptraceHint() {
+  if (process.platform !== 'linux' || IN_FLATPAK) return false;
+  const now = Date.now();
+  if (now - (tosu.ptraceAt || 0) > 3000) {
+    tosu.ptraceAt = now;
+    tosu.ptraceSeen = linux.ptraceBlocked() ? (tosu.ptraceSeen || 0) + 1 : 0;
+  }
+  return tosu.ptraceSeen >= 3; // tosu needs a few seconds after osu! starts
+}
+
+// "Allow live view": one password prompt, then a fresh tosu
+ipcMain.handle('tosu:allow', () => new Promise((resolve) => {
+  if (process.platform !== 'linux') return resolve({ ok: false });
+  execFile('pkexec', ['/bin/sh', '-c', linux.ALLOW_SH], { timeout: 180000 }, (err) => {
+    log('tosu-allow', { ok: !err, msg: err ? String(err.message).slice(0, 200) : '' });
+    if (!err) {
+      tosu.ptraceSeen = 0;
+      tosu.spawns = 0;
+      tosu.lastSpawn = 0;
+      if (tosu.child) tosu.child.kill(); // the websocket closes and starts a new one
+    }
+    resolve({ ok: !err });
+  });
+}));
+
 function watchdog() {
+  if (ARGS['fake-ptrace']) {
+    // test hook: show the Linux ptrace help on any system
+    tosu.last = { connected: true, osu: false, ptrace: true };
+    return broadcast('tosu', tosu.last);
+  }
   if (ARGS.demo) return;
   if (!tosu.open) {
     if (tosu.last.connected) log('tosu-lost', {});
     tosu.last = { connected: false };
     broadcast('tosu', tosu.last);
   } else if (nowAbs() - tosu.lastGood > 2500) {
-    tosu.last = { connected: true, osu: false };
+    tosu.last = { connected: true, osu: false, ptrace: ptraceHint() };
     broadcast('tosu', tosu.last);
   }
 }

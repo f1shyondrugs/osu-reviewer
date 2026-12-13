@@ -235,7 +235,38 @@
     loadError = 'Could not load the beatmap';
   }
 
+  // Linux blocks tosu from reading osu!'s memory: explain it and offer the one-click fix
+  const PTRACE_CMD = 'echo kernel.yama.ptrace_scope=0 | sudo tee /etc/sysctl.d/99-osu-reviewer.conf && sudo sysctl kernel.yama.ptrace_scope=0';
+  let ptraceBox = null;
+  function ptraceHelp(on) {
+    if (on === !!ptraceBox || document.body.classList.contains('overlay')) return;
+    if (!on) {
+      ptraceBox.remove();
+      ptraceBox = null;
+      return;
+    }
+    ptraceBox = document.createElement('div');
+    ptraceBox.id = 'ptraceHelp';
+    ptraceBox.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;width:min(520px,88%);padding:22px 24px;border-radius:14px;background:#1f191d;border:1px solid rgba(255,102,171,.45);color:#f3eef1;font:14px/1.5 system-ui,sans-serif;box-shadow:0 24px 60px -20px rgba(0,0,0,.8)';
+    ptraceBox.innerHTML = '<b style="font-size:17px">Linux is blocking the live view</b>' +
+      '<p style="color:#b9aeb5;margin:8px 0 14px">The live view has to read osu!\'s memory, and your system does not allow that yet. Allowing it lets your own programs read each other\'s memory, which is the default on many distros. You only do this once.</p>' +
+      '<button data-a="allow" style="background:#ff66ab;color:#1a0a12;border:0;border-radius:999px;padding:9px 18px;font-weight:700;cursor:pointer">Allow live view</button>' +
+      '<span data-a="note" style="margin-left:12px;color:#b9aeb5"></span>' +
+      '<p style="color:#b9aeb5;margin:16px 0 6px">Or run this in a terminal:</p>' +
+      '<code style="display:block;user-select:all;-webkit-user-select:all;background:#120d10;border-radius:8px;padding:10px 12px;font-size:12px;word-break:break-all"></code>';
+    ptraceBox.querySelector('code').textContent = PTRACE_CMD;
+    const note = ptraceBox.querySelector('[data-a=note]');
+    ptraceBox.querySelector('[data-a=allow]').onclick = () => {
+      note.textContent = 'Waiting for your password …';
+      api.allowLiveView().then((r) => {
+        note.textContent = r && r.ok ? 'Done. Starting the live view …' : 'That did not work, use the command below.';
+      });
+    };
+    canvas.parentElement.appendChild(ptraceBox);
+  }
+
   function onTosu(d) {
+    ptraceHelp(!!(d && d.ptrace));
     if (!d || !d.connected) {
       connected = false;
       osuDown = false;
@@ -742,6 +773,7 @@
     if (!connected && tosuMissing && flatpak) return 'Waiting for tosu … (Flatpak: start tosu on your system – see the website)';
     if (!connected && tosuMissing) return 'Waiting for tosu … (not found – run tools/setup-tosu)';
     if (!connected) return 'Waiting for tosu …';
+    if (ptraceBox) return 'Linux is blocking the live view';
     if (osuDown) return 'Waiting for osu! (start the game)';
     if (loading) return 'Loading beatmap …';
     if (loadError) return loadError;
@@ -754,7 +786,7 @@
     ctx.textAlign = 'left';
     ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#e8e8f0';
-    let title = 'osu! Trainer';
+    let title = 'osu! Reviewer';
     if (info && info.title) title = (info.artist ? info.artist + ' – ' : '') + info.title + (info.diff ? ' [' + info.diff + ']' : '');
     const maxW = W - 330;
     let shown = title;

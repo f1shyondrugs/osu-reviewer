@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('trainer', {
   onSettings: (cb) => ipcRenderer.on('settings', (_e, s) => cb(s)),
   onToast: (cb) => ipcRenderer.on('toast', (_e, t) => cb(t)),
   onTosu: (cb) => ipcRenderer.on('tosu', (_e, d) => cb(d)),
+  allowLiveView: () => ipcRenderer.invoke('tosu:allow'),
   // analysis page
   anaInit: () => ipcRenderer.invoke('ana:init'),
   listReplays: () => ipcRenderer.invoke('ana:list'),

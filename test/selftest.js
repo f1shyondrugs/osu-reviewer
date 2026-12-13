@@ -35,5 +35,53 @@ const acc = A.lazerAccuracy({ statistics: { great: 9, ok: 1, large_tick_hit: 4, 
 check('lazer accuracy includes ticks and ends', Math.abs(acc - 3220 / 3420) < 1e-9, acc);
 check('no score info in a replay without the lazer block', R.readScoreInfo(fs.readFileSync(path.join(dir, 'synth.osr'))) === null);
 
-console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
-process.exit(failed ? 1 : 0);
+// Linux: tosu gets its own config (no dashboard on every start), and the ptrace block is recognised
+const os = require('os');
+const linux = require('../app/linux.js');
+const { Library } = require('../app/library.js');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-test-'));
+const env = linux.tosuEnv(tmp, { A: '1' });
+check('tosu dashboard off in its own config folder', env.A === '1' && /OPEN_DASHBOARD_ON_STARTUP=false/.test(fs.readFileSync(path.join(env.XDG_CONFIG_HOME, 'tosu', 'tosu.env'), 'utf8')), env.XDG_CONFIG_HOME);
+const proc = path.join(tmp, 'proc');
+const put = (file, text) => {
+  fs.mkdirSync(path.dirname(path.join(proc, file)), { recursive: true });
+  fs.writeFileSync(path.join(proc, file), text);
+};
+put('sys/kernel/yama/ptrace_scope', '1\n');
+put('10/comm', 'MainThread\n');
+put('10/cmdline', './tosu\0');
+put('10/status', 'CapEff:\t0000000000000000\n');
+check('no ptrace warning while osu! is closed', linux.ptraceBlocked(proc) === false);
+put('11/comm', 'osu!\n');
+check('ptrace block detected', linux.ptraceBlocked(proc) === true);
+put('10/status', 'CapEff:\t0000000000080000\n');
+check('tosu with cap_sys_ptrace is fine', linux.ptraceBlocked(proc) === false);
+put('10/status', 'CapEff:\t0000000000000000\n');
+put('sys/kernel/yama/ptrace_scope', '0\n');
+check('ptrace_scope 0 is fine', linux.ptraceBlocked(proc) === false);
+
+// Linux: new replays in osu!lazer's file store are found by polling (no recursive fs.watch)
+(async () => {
+  const files = path.join(tmp, 'osu', 'files');
+  fs.mkdirSync(path.join(files, 'a', 'ab'), { recursive: true });
+  process.env.OSU_REVIEWER_OSU_DIR = path.join(tmp, 'osu');
+  const lib = new Library({ platform: 'linux' });
+  const seen = [];
+  lib.onNew = (e) => seen.push(e);
+  lib.configure({});
+  while (lib.scanning) await new Promise((r) => setTimeout(r, 20));
+  const before = lib.replays.size;
+  fs.copyFileSync(path.join(dir, 'synth.osr'), path.join(files, 'a', 'ab', 'one'));
+  await lib.poll();
+  await lib.poll();
+  check('poll finds a new replay once', seen.length === 1 && lib.replays.size === before + 1, seen.length);
+  fs.mkdirSync(path.join(files, 'c', 'cd'), { recursive: true });
+  fs.copyFileSync(path.join(dir, 'synth.osr'), path.join(files, 'c', 'cd', 'two'));
+  await lib.poll();
+  check('poll finds a replay in a new folder', seen.length === 2, seen.length);
+  clearInterval(lib.pollTimer);
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
+  process.exit(failed ? 1 : 0);
+})();

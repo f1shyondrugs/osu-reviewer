@@ -82,6 +82,10 @@ class Library {
     this.maps = new Map(); // md5 -> { path, title, artist, version, creator }
     this.seen = new Map(); // path -> { size, mtimeMs, kind }  (kind: 'osr' | 'osu' | 'other')
     this.watchers = [];
+    this.platform = (opts && opts.platform) || process.platform;
+    this.dirTimes = new Map(); // leaf folder -> mtime when it was last read
+    this.pollTimer = null;
+    this.polling = false;
     this.scanning = false;
     this.onNew = null;
     this.pending = new Set();
@@ -127,6 +131,7 @@ class Library {
     const key = (rs) => rs.map((r) => r.kind + ':' + r.dir).join('|');
     if (key(roots) === key(this.roots)) return false;
     this.roots = roots;
+    this.dirTimes.clear();
     this.log('library-roots', { roots });
     this.restartWatch();
     this.scan();
@@ -151,9 +156,19 @@ class Library {
     this.log('library-scan', { ms: Date.now() - t0, files, replays: this.replays.size, maps: this.maps.size });
   }
 
-  async walk(dir, depth, kind) {
+  // fresh: collect replays that were not known before (polling)
+  async walk(dir, depth, kind, fresh) {
     let n = 0;
     let ents;
+    let dirTime = 0;
+    if (depth === 1) {
+      try {
+        dirTime = (await fs.promises.stat(dir)).mtimeMs;
+      } catch (e) {
+        return 0;
+      }
+      if (fresh && this.dirTimes.get(dir) === dirTime) return 0; // nothing added since the last look
+    }
     try {
       ents = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (e) {
@@ -162,15 +177,47 @@ class Library {
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (depth > 1) n += await this.walk(p, depth - 1, kind);
+        if (depth > 1) n += await this.walk(p, depth - 1, kind, fresh);
       } else if (e.isFile()) {
         if (kind === 'stable-songs' && !e.name.toLowerCase().endsWith('.osu')) continue;
         if (kind === 'stable-replays' && !e.name.toLowerCase().endsWith('.osr')) continue;
         n++;
-        await this.consider(p, kind);
+        const before = fresh && this.seen.get(p);
+        const k = await this.consider(p, kind);
+        if (fresh && k === 'osr' && (!before || before.kind !== 'osr')) fresh.push(p);
       }
     }
+    // a folder touched a moment ago may hold a file that is still being written: look again
+    if (dirTime && Date.now() - dirTime > 3000) this.dirTimes.set(dir, dirTime);
     return n;
+  }
+
+  // Linux has no usable recursive fs.watch (Node emulates it file by file and misses new files in
+  // osu!lazer's store), so look for folders that changed instead.
+  async poll() {
+    if (this.scanning || this.polling) return;
+    this.polling = true;
+    const fresh = [];
+    try {
+      for (const root of this.roots) {
+        const depth = root.kind === 'lazer' ? 3 : root.kind === 'stable-songs' ? 2 : 1;
+        await this.walk(root.dir, depth, root.kind, fresh);
+      }
+      if (fresh.length) this.saveCache();
+      this.announce(fresh);
+    } catch (e) {
+      this.log('library-poll-failed', { msg: String(e && e.message) });
+    }
+    this.polling = false;
+  }
+
+  announce(paths) {
+    const fresh = paths.map((p) => [...this.replays.values()].find((r) => r.path === p)).filter(Boolean);
+    fresh.sort((a, b) => b.date - a.date);
+    for (const e of fresh) {
+      this.log('replay-new', { id: e.id, md5: e.md5, acc: e.acc });
+      if (this.onNew) this.onNew(e);
+    }
   }
 
   // classify one file (cached by size + mtime)
@@ -232,6 +279,12 @@ class Library {
       }
     }
     this.watchers = [];
+    clearInterval(this.pollTimer);
+    if (this.platform === 'linux') {
+      this.pollTimer = setInterval(() => this.poll(), 4000);
+      if (this.pollTimer.unref) this.pollTimer.unref();
+      return;
+    }
     for (const root of this.roots) {
       try {
         const w = fs.watch(root.dir, { recursive: true }, (_ev, name) => {
@@ -255,17 +308,10 @@ class Library {
     for (const [p, kind] of items) {
       const before = this.seen.get(p);
       const k = await this.consider(p, kind);
-      if (k === 'osr' && (!before || before.kind !== 'osr')) {
-        const e = [...this.replays.values()].find((r) => r.path === p);
-        if (e) fresh.push(e);
-      }
+      if (k === 'osr' && (!before || before.kind !== 'osr')) fresh.push(p);
     }
     if (items.length) this.saveCache();
-    fresh.sort((a, b) => b.date - a.date);
-    for (const e of fresh) {
-      this.log('replay-new', { id: e.id, md5: e.md5, acc: e.acc });
-      if (this.onNew) this.onNew(e);
-    }
+    this.announce(fresh);
   }
 
   list(limit) {

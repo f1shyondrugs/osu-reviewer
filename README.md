@@ -39,8 +39,10 @@ Free, open source, for **osu!lazer**. Runs on Windows, Linux and macOS.
    | Linux (Flatpak) | `…-linux-x86_64.flatpak` | `flatpak install --user <file>` · live view needs tosu running on your system |
    | macOS | `…-mac-arm64.dmg` (Apple Silicon) / `…-mac-x64.dmg` (Intel) | no live view on macOS (see FAQ) |
 
+   **Linux, live view:** some distros (Arch, Ubuntu …) stop tosu from reading osu!'s memory. The Live tab then shows an **Allow live view** button (asks for your password once).
+
 2. **Start it, then play osu! as usual.** It runs in the background and never takes focus from the game.
-3. **After every play** (fails too) the analysis opens – on your second monitor if you have one.
+3. **After every play you pass** the analysis opens – on your second monitor if you have one. osu!lazer keeps no replay of a fail unless you save it on the fail screen.
 
 > The builds are not signed. Windows: “More info” → “Run anyway”. macOS: right-click the app → Open.
 
